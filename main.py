@@ -7,8 +7,28 @@ from numpy.ma.core import identity
 
 
 class GSW:
-    def __init__(self):
-        pass
+    def __init__(self, security_param, L):
+        self.security_param= security_param
+        self.L = L
+
+        #Setup -> params, ell, N
+        self.params = self.Setup(security_param,L)
+        self.n, self.q, self.chi, self.m = self.params
+
+
+
+
+
+        # Construct gadget matrix G
+        self.g = self.gadget_vec()
+        self.G = self.gadget_matrix(self.g, self.k)
+
+
+        ############Keys############
+        self.sk = None
+        self.pk = None
+        self.extendedvector = None 
+
 
     def gadget_vec(self):
         result = []
@@ -82,8 +102,7 @@ class GSW:
 
 
     def Setup(self,security_param, L):
-        self.security_param = security_param
-        self.L = L
+
         n = self.security_param
         chi = [-1,0,1]
 
@@ -103,14 +122,9 @@ class GSW:
 
             #else we increase q
             q *=2
-
-        self.N = N
-        self.q = q
-        self.chi = chi
         self.ell = ell
-        self.m= m
-        self.n= n
-
+        self.k = n+1
+        self.N = self.k * ell
         return (n,q,chi,m)
 
 
@@ -142,8 +156,8 @@ class GSW:
 
 
 if __name__ == '__main__':
-    gsw = GSW()
-    params = gsw.Setup(1, 2)
+    gsw = GSW(1,2)
+    params = gsw.params
     n, q, chi, m = params
     a = [[secrets.randbelow(q) for _ in range(n)] for _ in range(m)]
 
