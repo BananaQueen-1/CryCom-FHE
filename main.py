@@ -147,20 +147,22 @@ class GSW:
     def PublicKeyGen(self, params, sk):
         # generate B rand (mxn)  matrix
         n, q, chi, m = params
-        B = np.random.randn(m, n)
-        #e = np.exp(chi, m)
+        B =[ [secrets.randbelow(q) for _ in range(n)]  for _ in range(m)]
+        
+        e =  [secrets.choice(chi) for _ in range(m)]
+        self.e = e
         #retrive t from sk
         #t = sk[1:] * (-1)
         #print(t)
         #b = B * t + e
 
-        pass
+        return B
 
 
 
 
 if __name__ == '__main__':
-    gsw = GSW(22,10)
+    gsw = GSW(10,10)
     params = gsw.params
     n, q, chi, m = params
     a = [[secrets.randbelow(q) for _ in range(gsw.N)] for _ in range(m)]
@@ -174,8 +176,6 @@ if __name__ == '__main__':
    
     #now we test, extendedvector = G @ sk
     assert np.array_equal(gsw.extendedvector, (gsw.G @ sk) % q )
-    gsw.PublicKeyGen(params, sk)
-
 
     #now we test, sk has n+1 entries
     assert len(sk) == (n+1)
@@ -195,3 +195,13 @@ if __name__ == '__main__':
     k = n +1
     g_vec = gsw.gadget_vec()
 
+
+    #now we test, B has correct shape mxn
+    B = gsw.PublicKeyGen(params, sk)
+    assert np.shape(B) ==(m,n)
+  
+ #now we test, e has one error per row of B
+    assert len(gsw.e) == m
+
+  #now we test, every error is in chi
+    assert all(error in chi for error in gsw.e)
