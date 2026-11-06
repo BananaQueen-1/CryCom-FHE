@@ -62,10 +62,10 @@ class GSW:
                 bits.append(bit)
             bitrep.extend(bits)
         return bitrep
+        
 
     def BitDecompInv(self,bitrep):
-
-        if np.ndim(bitrep) == 2:
+        """if np.ndim(bitrep) == 2:
             result = []
             for row in bitrep:
                 originalrow = self.BitDecompInv(row)
@@ -81,10 +81,13 @@ class GSW:
                 term = ith_elem[j] * (2 ** j)
                 temp += term
             result.append(temp % self.q)
-        return result
+        return result  """
+
+        return  (bitrep @ self.G) % self.q 
+        
 
     def Powersof2(self,a):
-        if np.ndim(a) == 2:
+        """if np.ndim(a) == 2:
             result = []
             for row in a:
                 result.append(self.Powersof2(row))
@@ -95,7 +98,8 @@ class GSW:
                 term = (i * 2 ** j) % self.q
                 result.append(term)
         print(result)
-        return result
+        return result    """
+        return (self.G @ a) % self.q
 
     def Flatten(self,vec):
         return self.BitDecomp(self.BitDecompInv(vec))
@@ -103,13 +107,13 @@ class GSW:
 
     def Setup(self,security_param, L):
 
-        n = self.security_param
+        n = security_param
         chi = [-1,0,1]
 
         #we initially have q small
         q = 2**8
         while True:
-            ell = int(np.floor(np.log2(q))) + 1
+            ell = q.bit_length()
             N= (n+1) * ell
             m = n* ell
 
@@ -156,24 +160,38 @@ class GSW:
 
 
 if __name__ == '__main__':
-    gsw = GSW(1,2)
+    gsw = GSW(22,10)
     params = gsw.params
     n, q, chi, m = params
-    a = [[secrets.randbelow(q) for _ in range(n)] for _ in range(m)]
-
+    a = [[secrets.randbelow(q) for _ in range(gsw.N)] for _ in range(m)]
     flattened = gsw.Flatten(a)
 
 
-    #now we test, BitDicompInv(Flatten(a)) = BitDecompInv(a)
-
+    #now we test, BitDecompInv(Flatten(a)) = BitDecompInv(a)
     assert np.array_equal(gsw.BitDecompInv(flattened),gsw.BitDecompInv(a))
+
     sk = gsw.SecretKeyGen(params)
+   
+    #now we test, extendedvector = G @ sk
+    assert np.array_equal(gsw.extendedvector, (gsw.G @ sk) % q )
     gsw.PublicKeyGen(params, sk)
+
+
+    #now we test, sk has n+1 entries
     assert len(sk) == (n+1)
+
+
+    #now we test, extendedvector has N entries
     assert len(gsw.extendedvector) == gsw.N
+
+    #now we test, Powersof2(sk) = [sk_i * 2**j mod q], for each i and j = 0,...,ell-1
+    expected = [
+        (i * 2 ** j) % q
+        for i in sk
+        for j in range(gsw.ell)
+    ]
+
+    assert np.array_equal(gsw.Powersof2(sk), expected)
     k = n +1
     g_vec = gsw.gadget_vec()
-
-    print(gsw.gadget_matrix(g_vec, k).shape)
-    print(gsw.N)
 
