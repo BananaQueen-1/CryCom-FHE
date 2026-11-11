@@ -1,7 +1,5 @@
 
 import secrets
-
-import numpy
 import  numpy as np
 from numpy.ma.core import identity
 
@@ -16,9 +14,6 @@ class GSW:
         self.n, self.q, self.chi, self.m = self.params
 
 
-
-
-
         # Construct gadget matrix G
         self.g = self.gadget_vec()
         self.G = self.gadget_matrix(self.g, self.k)
@@ -29,19 +24,20 @@ class GSW:
         self.pk = None
         self.extendedvector = None 
 
-
+    # Gadget Vector g
     def gadget_vec(self):
-        result = []
-        print(self.ell)
+       """"result = []
         for j in range(self.ell):
             term = (2 ** j) % self.q
             result.append(term)
-        return result
+        return result"""
+       return np.array([2**j for j in range(self.ell)], dtype=object).reshape(self.ell, 1)
+
+
     def gadget_matrix(self,vec,k):
         identity_k = np.identity(k,dtype=object)
-        print(identity_k.shape)
-        g = np.array(vec).reshape(self.ell, 1)
-        print(g.shape)
+
+        g = self.gadget_vec()
 
         return  np.kron(identity_k,g)
 
@@ -50,7 +46,7 @@ class GSW:
             reuslt = []
             for row in a:
                 reuslt.append(self.BitDecomp(row))
-            return np.array(reuslt)
+            return np.array(reuslt, dtype=object)
 
 
         bitrep = []
@@ -61,7 +57,7 @@ class GSW:
                 elem = elem // 2
                 bits.append(bit)
             bitrep.extend(bits)
-        return bitrep
+        return np.array(bitrep, dtype=object)
         
 
     def BitDecompInv(self,bitrep):
@@ -136,36 +132,48 @@ class GSW:
     def SecretKeyGen(self,params):
         #samplw t from Z_q^n
         n,q,chi,m = params
-        t = [secrets.randbelow(q) for _ in range(n)]
+        t = np.array([secrets.randbelow(q) for _ in range(n)], dtype=object)
         sk = [1]
         for i in t:
             sk.append((-i) % q)
+        sk = np.array(sk,dtype=object).reshape(n+1,1)
         self.sk = sk
+      
         self.extendedvector = self.Powersof2(sk)
         return sk
 
+
     def PublicKeyGen(self, params, sk):
-        # generate B rand (mxn)  matrix
         n, q, chi, m = params
-        B =[ [secrets.randbelow(q) for _ in range(n)]  for _ in range(m)]
-        
-        e =  [secrets.choice(chi) for _ in range(m)]
+
+        B = np.array([
+            [secrets.randbelow(q) for _ in range(n)] for _ in range(m)
+        ], dtype=object )
+
+        e = np.array(
+            [secrets.choice(chi) for _ in range(m)]
+         ,dtype=object ).reshape(m, 1)
+
         self.e = e
-        #retrive t from sk
-        t = [(-i)  for i in sk[1:]]
-        print(np.shape(e), np.shape(t))
-       
-        b =  (np.array(B, dtype=object) @ t + e)
 
-        # construct A , and set 
+        # Recover t from sk
+        t = np.array(
+            [(-i) % q for i in sk[1:]] ).reshape(n,1)
 
+        b = (B @ t +e) % q
 
+        A = np.hstack((b,B))
+        self.pk = A
 
+        print("B:", B.shape)  # (m, n)
+        print("t:", t.shape)  # (n, 1)
+        print("e:", e.shape)  # (m, 1)
+        print("b:", b.shape)  # (m, 1)
+        print("A:", A.shape)  # (m, n+1)
 
-
-        return B
+        return A
 if __name__ == '__main__':
-    gsw = GSW(10,10)
+    gsw = GSW(20,20)
     params = gsw.params
     n, q, chi, m = params
     a = [[secrets.randbelow(q) for _ in range(gsw.N)] for _ in range(m)]
@@ -199,15 +207,9 @@ if __name__ == '__main__':
     g_vec = gsw.gadget_vec()
 
 
-    #now we test, B has correct shape mxn
-    B = gsw.PublicKeyGen(params, sk)
-    assert np.shape(B) ==(m,n)
-  
- #now we test, e has one error per row of B
-    assert len(gsw.e) == m
 
-  #now we test, every error is in chi
-    assert all(error in chi for error in gsw.e)
+    pk = gsw.PublicKeyGen(params, sk)
+    assert np.array_equal((pk @ sk) %q, (gsw.e)%q)
 
 
 
