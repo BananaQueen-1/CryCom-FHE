@@ -152,15 +152,18 @@ class GSW:
         e =  [secrets.choice(chi) for _ in range(m)]
         self.e = e
         #retrive t from sk
-        #t = sk[1:] * (-1)
-        #print(t)
-        #b = B * t + e
+        t = [(-i)  for i in sk[1:]]
+        print(np.shape(e), np.shape(t))
+       
+        b =  (np.array(B, dtype=object) @ t + e)
+
+        # construct A , and set 
+
+
+
+
 
         return B
-
-
-
-
 if __name__ == '__main__':
     gsw = GSW(10,10)
     params = gsw.params
@@ -205,3 +208,10 @@ if __name__ == '__main__':
 
   #now we test, every error is in chi
     assert all(error in chi for error in gsw.e)
+
+
+
+
+
+
+
