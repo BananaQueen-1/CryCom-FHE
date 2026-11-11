@@ -1,5 +1,7 @@
 
 import secrets
+from traceback import print_tb
+
 import  numpy as np
 from numpy.ma.core import identity
 
@@ -22,7 +24,7 @@ class GSW:
         ############Keys############
         self.sk = None
         self.pk = None
-        self.extendedvector = None 
+        self.extendedvector = None
 
     # Gadget Vector g
     def gadget_vec(self):
@@ -58,7 +60,7 @@ class GSW:
                 bits.append(bit)
             bitrep.extend(bits)
         return np.array(bitrep, dtype=object)
-        
+
 
     def BitDecompInv(self,bitrep):
         """if np.ndim(bitrep) == 2:
@@ -79,8 +81,8 @@ class GSW:
             result.append(temp % self.q)
         return result  """
 
-        return  (bitrep @ self.G) % self.q 
-        
+        return  (bitrep @ self.G) % self.q
+
 
     def Powersof2(self,a):
         """if np.ndim(a) == 2:
@@ -138,7 +140,7 @@ class GSW:
             sk.append((-i) % q)
         sk = np.array(sk,dtype=object).reshape(n+1,1)
         self.sk = sk
-      
+
         self.extendedvector = self.Powersof2(sk)
         return sk
 
@@ -170,10 +172,23 @@ class GSW:
         print("e:", e.shape)  # (m, 1)
         print("b:", b.shape)  # (m, 1)
         print("A:", A.shape)  # (m, n+1)
-
         return A
+
+    def Enc(self, params, pk, msg):
+        # Random matrix R (Nxm)
+        R = np.array([
+            [secrets.randbelow(q) for _ in range(self.m)] for _ in range(self.N)
+        ], dtype=object)
+        print(R.shape)
+        print(pk.shape)
+        bitdecomp = self.BitDecomp(R@pk)
+        I_N = np.identity(self.N, dtype=object)
+        m_timesI = msg * I_N
+        c = self.Flatten(m_timesI + bitdecomp)
+        return c
+
 if __name__ == '__main__':
-    gsw = GSW(20,20)
+    gsw = GSW(2,2)
     params = gsw.params
     n, q, chi, m = params
     a = [[secrets.randbelow(q) for _ in range(gsw.N)] for _ in range(m)]
@@ -184,7 +199,7 @@ if __name__ == '__main__':
     assert np.array_equal(gsw.BitDecompInv(flattened),gsw.BitDecompInv(a))
 
     sk = gsw.SecretKeyGen(params)
-   
+
     #now we test, extendedvector = G @ sk
     assert np.array_equal(gsw.extendedvector, (gsw.G @ sk) % q )
 
@@ -210,6 +225,14 @@ if __name__ == '__main__':
 
     pk = gsw.PublicKeyGen(params, sk)
     assert np.array_equal((pk @ sk) %q, (gsw.e)%q)
+
+    # now we test enctryption
+    for msg in [0, 1]:
+        C = gsw.Enc(params, pk, msg)
+
+        assert C.shape == (gsw.N, gsw.N)
+        assert np.all((C == 0) | (C == 1))
+
 
 
 
