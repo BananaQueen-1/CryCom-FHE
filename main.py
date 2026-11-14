@@ -1,10 +1,7 @@
 
 import secrets
-from traceback import print_tb
 
-import  numpy as np
-from numpy.ma.core import identity
-
+import numpy as np
 
 class GSW:
     def __init__(self, security_param, L):
@@ -113,7 +110,7 @@ class GSW:
         while True:
             ell = q.bit_length()
             N= (n+1) * ell
-            m = n* ell
+            m = n * ell
 
             #make error bound B0
             B0= m
