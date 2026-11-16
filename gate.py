@@ -1,66 +1,64 @@
 from abc import ABC, abstractmethod
+import numpy as np
 
 class Gate(ABC):
     """A single gate from a circuit description."""
 
     @abstractmethod
-    def apply(self, input: dict[int, int]) -> dict[int, int]:
+    def apply(self, input: dict[int, any]) -> dict[int, any]:
         """Return a new state with the gate applied."""
         pass
 
 
 #TODO below implementations of apply are just for testing purposes, need to make actual homomorphic operations
 class Input(Gate):
-    def __init__(self, gate_number: int, args: list[int]):
-        if not len(args) == 1:
-            raise ValueError(f"Input gates require one argument, args were: {args} at gate number: {gate_number}")
+    def __init__(self, gate_number: int, value, protocol):
         self.gate_number = gate_number
-        self.arg = int(args[0])
+        self.value = value
+        self.protocol = protocol
 
-    def apply(self, input: dict[int, int]) -> dict[int, int]:
-        return input | {self.gate_number: self.arg}
+    def apply(self, input: dict[int, any]) -> dict[int, any]:
+        return input | {self.gate_number: self.value}
 
 class Add(Gate):
-    def __init__(self, gate_number: int, args: list[int]):
+    def __init__(self, gate_number: int, args: list[int], protocol):
         if not len(args) == 2:
             raise ValueError(f"Add gates require two arguments, args were: {args} at gate number: {gate_number}")
         self.gate_number = gate_number
         self.arg1 = int(args[0])
+        self.protocol = protocol
         self.arg2 = int(args[1])
 
-    def apply(self, input: dict[int, int]) -> dict[int, int]:
-        return input | {self.gate_number: (input[self.arg1] + input[self.arg2]) % 2}
-
-
-class AddC(Gate):
-    def __init__(self, gate_number: int, args: list[int]):
-        if not len(args) == 2:
-            raise ValueError(f"Add with constant gates require two arguments, args were: {args} at gate number: {gate_number}")
-        self.gate_number = gate_number
-        self.arg1 = int(args[0])
-        self.arg2 = int(args[1])
-
-    def apply(self, input: dict[int, int]) -> dict[int, int]:
-        return input | {self.gate_number: (input[self.arg1] + input[self.arg2]) % 2}
+    def apply(self, input: dict[int, any]) -> dict[int, any]:
+        return input | {self.gate_number: self.protocol.Add(input[self.arg1], input[self.arg2])}
 
 class Mul(Gate):
-    def __init__(self, gate_number: int, args: list[int]):
+    def __init__(self, gate_number: int, args: list[int], protocol, v, q):
         if not len(args) == 2:
             raise ValueError(f"Add with constant gates require two arguments, args were: {args} at at gate number: {gate_number}")
         self.gate_number = gate_number
         self.arg1 = int(args[0])
+        self.protocol = protocol
         self.arg2 = int(args[1])
+        self.v = v
+        self.q = q
 
-    def apply(self, input: dict[int, int]) -> dict[int, int]:
-        return input | {self.gate_number: (input[self.arg1] * input[self.arg2]) % 2}
+    def apply(self, input: dict[int, any]) -> dict[int, any]:
+        # An encryption should always be on the form Cv = uv + e mod q
+        # Recall u is the message
+        # Therefore Cv - uv = e
+        mul_res = self.protocol.Mul(input[self.arg1], input[self.arg2])
+        print(f'error at gate: {self.gate_number} is {np.max((mul_res @ self.v - self.v) % self.q)}')
+        return input | {self.gate_number: mul_res}
 
 class MulC(Gate):
-    def __init__(self, gate_number: int, args: list[int]):
+    def __init__(self, gate_number: int, args: list[int], protocol):
         if not len(args) == 2:
             raise ValueError(f"Multiplication with constant gates require two arguments, args were: {args} at at gate number: {gate_number}")
         self.gate_number = gate_number
         self.arg1 = int(args[0])
+        self.protocol = protocol
         self.arg2 = int(args[1])
 
-    def apply(self, input: dict[int, int]) -> dict[int, int]:
-        return input | {self.gate_number: (input[self.arg1] * input[self.arg2]) % 2}
+    def apply(self, input: dict[int, any]) -> dict[int, any]:
+        return input | {self.gate_number: self.protcol.MulD(input[self.args1], input[self.args2])}
