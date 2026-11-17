@@ -1,15 +1,15 @@
 import argparse
 from pathlib import Path
 
-from gate import Gate, Input, Add, AddC, Mul, MulC
+from gate import Gate, Input, Add, Mul, MulC
 
 PROJECT_ROOT = Path(__file__).parent
 CIRCUIT_DIR = PROJECT_ROOT / "circuits"
 
-def parse_circuit(filepath: Path) -> list[Gate]:
+def parse_circuit(filepath: Path, input_values, protocol, v,q) -> list[Gate]:
     with open(filepath, 'r', encoding='utf-8') as file:
         circuit: list[tuple[str, list[int]]] = [parse_line(line) for line in file.read().splitlines()]
-        return [create_gate(name, i, args) for i, (name, args) in enumerate(circuit, start=1)]
+        return [create_gate(name, i, args, input_values, protocol, v, q) for i, (name, args) in enumerate(circuit, start=1)]
 
 def parse_line(line: str) -> tuple[str, list[int]]:
     values = line.split(' ')
@@ -17,13 +17,12 @@ def parse_line(line: str) -> tuple[str, list[int]]:
     args = [int(arg) for arg in values[1:]]
     return name, args
 
-def create_gate(name: str, gate_number: int, args: list[int]) -> Gate:
+def create_gate(name: str, gate_number: int, args: list[int], inputs, protocol, v, q) -> Gate:
     match name:
-        case 'Input': return Input(gate_number, args)
-        case 'Add': return Add(gate_number, args)
-        case 'AddC': return AddC(gate_number, args)
-        case 'Mul': return Mul(gate_number, args)
-        case 'MulC': return MulC(gate_number, args)
+        case 'Input': return Input(gate_number, inputs[gate_number-1], protocol)
+        case 'Add': return Add(gate_number, args, protocol)
+        case 'Mul': return Mul(gate_number, args, protocol, v, q)
+        case 'MulC': return MulC(gate_number, args, protocol)
         case _: raise ValueError(f"Unknown gate: {name} at gate number: {gate_number}")
 
 def resolve(name: str, default_dir: Path) -> Path:
