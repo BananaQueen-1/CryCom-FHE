@@ -48,7 +48,7 @@ class Mul(Gate):
         # Recall u is the message
         # Therefore Cv - uv = e
         mul_res = self.protocol.Mul(input[self.arg1], input[self.arg2])
-        print(f'error at gate: {self.gate_number} is {np.max((mul_res @ self.v - self.v) % self.q)}')
+        #print(f'error at gate: {self.gate_number} is {np.max((mul_res @ self.v - self.v) % self.q)}')
         return input | {self.gate_number: mul_res}
 
 class MulC(Gate):
