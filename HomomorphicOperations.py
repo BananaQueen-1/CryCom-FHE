@@ -1,8 +1,6 @@
-import random
-import secrets
 import numpy as np
 
-class homomorphic_operations:
+class HomomorphicOperations:
     def __init__(self, n, N, ell, q):
         self.n = n
         self.N = N
@@ -17,6 +15,9 @@ class homomorphic_operations:
         identity_k = np.identity(k, dtype=object)
         g = self.gadget_vec()
         return np.kron(identity_k, g)
+
+    def Powersof2(self, G, a):
+        return (G @ a) % self.q
 
     def BitDecompInv(self, G, bitrep):
         return (bitrep @ G) % self.q
@@ -42,7 +43,7 @@ class homomorphic_operations:
     def Mul(self, c1, c2):
         return self.Flatten(c1 @ c2)
 
-    def MulD(self, con, c):
+    def MulC(self, con, c):
         I_N = np.identity(self.N, dtype=object)
         return self.Flatten((con @ I_N) @ c)
 
