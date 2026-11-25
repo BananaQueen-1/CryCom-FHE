@@ -1,7 +1,7 @@
 import random
 import secrets
 import numpy as np
-from HomomorphicOperations import homomorphic_operations
+from HomomorphicOperations import HomomorphicOperations
 from circuit import parse_circuit
 
 class error_analysis:
@@ -25,7 +25,7 @@ class error_analysis:
         self.v = None
         self.A = None
 
-        self.he = homomorphic_operations(self.n, self.N, self.ell, self.q)
+        self.he = HomomorphicOperations(self.n, self.N, self.ell, self.q)
 
         self.SecretKeyGen()
         self.PublicKeyGen()
@@ -111,7 +111,7 @@ class error_analysis:
         return round(x_i/self.v[i, 0])
 
     def eval_circuit(self):
-        he = homomorphic_operations(self.n, self.N, self.ell, self.q)
+        he = HomomorphicOperations(self.n, self.N, self.ell, self.q)
         gates = parse_circuit(self.circuit_path, [ self.Enc(1) for _ in range(0,8)], he, self.v, self.q)
         state = {}
 
