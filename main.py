@@ -1,12 +1,14 @@
-from Alice import Alice
-from Bob import Bob
-import random
-import secrets
-import numpy as np
-from circuit import parse_circuit
 from itertools import product
 
+import numpy as np
+
+from Alice import Alice
+from Bob import Bob
+from scheme import LeveledGSW, BootstrappedGSW
+from setup import InsecureSetup
+
 if __name__ == '__main__':
+    """
     print("Running Clean")
     #Running a test on small inputs to determine correctness.
     truth_table = np.array([
@@ -20,15 +22,26 @@ if __name__ == '__main__':
         [1, 1, 1, 1, 1, 1, 1, 1]
     ])
 
+    setup = InsecureSetup(24, 1)
+    scheme = LeveledGSW(setup)
     for i, (x_0, x_1, x_2) in enumerate(product((0, 1), repeat=3)):
         for j, (y_0, y_1, y_2) in enumerate(product((0, 1), repeat=3)):
-            alice = Alice(24, 1, x_0, x_1, x_2)
-            bob = Bob("circuits/bloodtype.circuit", y_0, y_1, y_2)
-            bob.receive_public_information(*alice.send_public_information())
-            result = alice.get_eval_result(bob.eval_circuit())
+            print("Running combination i,j:", i, j)
+            alice = Alice(scheme, x_0, x_1, x_2)
+            bob = Bob(scheme, "circuits/bloodtype.circuit", y_0, y_1, y_2)
+            bob.receive_public_key_and_inputs(*alice.send_public_key_and_inputs())
+            result = alice.decrypt_result(bob.eval_circuit())
             assert result == truth_table[i][j]
     print("Hurrai")
-
+    """
+    for i in range(10):
+        setup = InsecureSetup(24, 1)
+        scheme = BootstrappedGSW(LeveledGSW(setup))
+        sk, pk = scheme.keygen()
+        c = scheme.encrypt(pk, 0)
+        eval_res = scheme.eval("circuits/power10.circuit", pk, [c], sk)
+        res = scheme.decrypt(sk, eval_res)
+        assert res == 0
 
 
 

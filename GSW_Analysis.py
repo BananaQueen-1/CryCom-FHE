@@ -1,14 +1,8 @@
 import random
-import  os
 import secrets
-
 import numpy as np
-
-from HomomorphicOperations import homomorphic_operations
+import HomomorphicOperations
 from circuit import parse_circuit
-
-
-number_of_trials = 1000
 
 class error_analysis:
     def __init__(self, security_param, L, circuit_path):
@@ -31,7 +25,7 @@ class error_analysis:
         self.v = None
         self.A = None
 
-        self.he = homomorphic_operations(self.n, self.N, self.ell, self.q)
+        self.he = HomomorphicOperations(self.n, self.N, self.ell, self.q)
 
         self.SecretKeyGen()
         self.PublicKeyGen()
@@ -117,7 +111,7 @@ class error_analysis:
         return round(x_i/self.v[i, 0])
 
     def eval_circuit(self):
-        he = homomorphic_operations(self.n, self.N, self.ell, self.q)
+        he = HomomorphicOperations(self.n, self.N, self.ell, self.q)
         gates = parse_circuit(self.circuit_path, [ self.Enc(1) for _ in range(0,8)], he, self.v, self.q)
         state = {}
 
@@ -125,36 +119,7 @@ class error_analysis:
             state = gate.apply(state)
         return state[len(gates)]
 
-def make_file():
-    file = open("outputs.txt", "w", encoding="utf-8")
-    return file
 
 if __name__ == '__main__':
-    er = error_analysis(24,1, "")
-
-    output_file = make_file()
-
-    averages = {}
-    for file in os.listdir("circuits"):
-        file_name = file.split(".")[0]
-        if ((file_name.startswith("B")) or
-                (file_name.startswith("L")) or
-                (file_name.startswith("R"))):
-            er.circuit_path = os.path.join("circuits", file)
-            output_file.write(f'{file.split('.')[0]}\n')
-            final_error = 0
-            for i in range(number_of_trials):
-                print((i))
-                result = er.eval_circuit()
-                error = int(np.max((result @ er.v - er.v) % er.q))
-
-
-                final_error += error
-            errror_str = f'final error is {final_error}'
-            output_file.write(errror_str + "\n")
-            print("final error is " + str(final_error))
-
-
-
-
-
+    er = error_analysis(24,1, "circuits/BalancedMultiplication.circuit")
+    print(er.dec_gsw(er.eval_circuit()))

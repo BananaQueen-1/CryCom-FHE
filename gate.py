@@ -9,8 +9,6 @@ class Gate(ABC):
         """Return a new state with the gate applied."""
         pass
 
-
-#TODO below implementations of apply are just for testing purposes, need to make actual homomorphic operations
 class Input(Gate):
     def __init__(self, gate_number: int, value, protocol):
         self.gate_number = gate_number
@@ -61,4 +59,4 @@ class MulC(Gate):
         self.arg2 = int(args[1])
 
     def apply(self, input: dict[int, any]) -> dict[int, any]:
-        return input | {self.gate_number: self.protcol.MulD(input[self.args1], input[self.args2])}
+        return input | {self.gate_number: self.protocol.MulC(input[self.arg1], input[self.arg2])}
