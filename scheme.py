@@ -50,9 +50,9 @@ class LeveledGSW(FHEScheme):
         R = np.array([
             [secrets.randbelow(2) for _ in range(m)]
             for _ in range(N)
-        ], dtype=object)
+        ], dtype=np.uint64)
         mask = self.he.BitDecomp(R @ pk.A)
-        I_N = np.identity(N, dtype=object)
+        I_N = np.identity(N, dtype=np.uint64)
         M = msg * I_N + mask
         c = self.he.Flatten(M)
         return c
@@ -76,24 +76,22 @@ class LeveledGSW(FHEScheme):
     def _secret_keygen(self):
         # sample t from Z_q^n
         n, q = self.setup.n, self.setup.q
-        t = np.array([secrets.randbelow(q) for _ in range(n)], dtype=object)
+        t = np.array([secrets.randbelow(2) for _ in range(n)], dtype=np.uint64)
         t = t.reshape(n, 1)
-        sk = [1]
-        for i in t:
-            sk.append(q - i)  # This should be minus in mod q representation
-        sk = np.array(sk, dtype=object).reshape(n + 1, 1)
+        # sk = (1, -t) with -t in mod q representation
+        sk = np.concatenate(([1], (q - t.reshape(-1)))).astype(np.uint64).reshape(n + 1, 1)
         v = self.he.Powersof2(self.G, sk)
-        return t, SecretKey(v)
+        return t, SecretKey(sk, v)
 
     def _public_keygen(self, t):
         n, m, q = self.setup.n, self.setup.m, self.setup.q
         B = np.array([
             [secrets.randbelow(q) for _ in range(n)] for _ in range(m)
-        ], dtype=object)
+        ], dtype=np.uint64)
 
         e = np.array(
             [self.setup.chi() for _ in range(m)]
-            , dtype=object).reshape(m, 1)
+            , dtype=np.uint64).reshape(m, 1)
 
         b = (B @ t + e) % q
         A = np.hstack((b, B))
@@ -103,6 +101,7 @@ class BootstrappedGSW(FHEScheme):
 
     def __init__(self, base: LeveledGSW):
         self.base = base
+        self.ctr = 0
 
     @override
     def keygen(self):
@@ -112,6 +111,8 @@ class BootstrappedGSW(FHEScheme):
 
     @override
     def encrypt(self, pk, msg):
+        print(self.ctr)
+        self.ctr += 1
         return self.base.encrypt(pk, msg)
 
     @override
@@ -126,16 +127,40 @@ class BootstrappedGSW(FHEScheme):
         for i, gate in enumerate(gates):
             print(f"Evaluating gate {i} out of {len(gates)}")
             state = gate.apply(state)
-            state[len(state)] = self.encrypt(pk, self.decrypt(sk, state[len(state)]))
+            state[len(state)] = self.encrypt(pk, self.dec_for_bootstrapping(sk, state[len(state)]))
         return state[len(state)]
 
     def _decryptc(self, ek, c) -> list[Gate]:
         """Creates the decryption circuit with the given evaluation key and ciphertext hardcoded"""
+        
 
-    def _create_evaluation_key(self, sk, pk):
+    def dec_for_bootstrapping(self, sk: SecretKey, c):
+        ell, G, q = self.base.setup.ell, self.base.G, self.base.setup.q
+        i = ell - 1
+        c_i = c[i, :]
+        u_i = c_i @ G
+        qhat = 2 / q
+        r = (qhat * u_i) % 2
+        res = int(np.inner(r, sk.s.reshape(-1))) % 2
+        return res
+
+    def dec_for_bootstrapping_old(self, sk: SecretKey, c):
+        ell, G, q = self.base.setup.ell, self.base.G, self.base.setup.q
+        i = ell - 1
+        c_i = c[i, :]
+        u_i = c_i @ G
+        uisk = np.inner(u_i, sk.s.reshape(-1))
+        res = (2 * uisk // q) % 2
+        return int(res)
+
+    def _create_evaluation_key(self, sk: SecretKey, pk: PublicKey):
         # TODO this is very slow right now, why?
         # Get individual bits of the secret key
-        vbits = [[int(b) for b in bin(v_i.item())[2:]] for v_i in sk.v.reshape(-1)]
+        #vbits = [[int(b) for b in bin(v_i.item())[2:]] for v_i in sk.v.reshape(-1)]
+        s = np.array([np.asarray(s_i).item() for s_i in sk.s.reshape(-1)], dtype=np.uint64)
+        sbits = self.base.he.BitDecomp(s)
         # Encrypt all bits of the secret key
-        ek = [[self.encrypt(pk, b) for b in vb] for vb in vbits]
+        #ek = [[self.encrypt(pk, b) for b in vb] for vb in vbits]
+        print(len(sbits))
+        ek = [self.encrypt(pk, sb) for sb in sbits]
         return ek
