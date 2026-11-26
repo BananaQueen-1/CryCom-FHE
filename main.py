@@ -40,7 +40,8 @@ if __name__ == '__main__':
         sk, pk = scheme.keygen()
         c = scheme.encrypt(pk, 0)
         eval_res = scheme.eval("circuits/power10.circuit", pk, [c], sk)
-        res = scheme.decrypt(sk, eval_res)
+        res = scheme.dec_for_bootstrapping(sk, eval_res)
+        print("Result was", res)
         assert res == 0
 
 

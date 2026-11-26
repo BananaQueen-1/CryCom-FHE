@@ -5,9 +5,10 @@ from typing import override
 
 import numpy as np
 
+from Approx_GCD import decrypt
 from HomomorphicOperations import HomomorphicOperations
 from circuit import parse_circuit
-from gate import Gate
+from gate import Gate, Mul, Add, Input
 from key import SecretKey, PublicKey
 from setup import GSWSetup
 
@@ -76,7 +77,7 @@ class LeveledGSW(FHEScheme):
     def _secret_keygen(self):
         # sample t from Z_q^n
         n, q = self.setup.n, self.setup.q
-        t = np.array([secrets.randbelow(2) for _ in range(n)], dtype=np.uint64)
+        t = np.array([secrets.randbelow(q) for _ in range(n)], dtype=np.uint64)
         t = t.reshape(n, 1)
         # sk = (1, -t) with -t in mod q representation
         sk = np.concatenate(([1], (q - t.reshape(-1)))).astype(np.uint64).reshape(n + 1, 1)
@@ -111,7 +112,6 @@ class BootstrappedGSW(FHEScheme):
 
     @override
     def encrypt(self, pk, msg):
-        print(self.ctr)
         self.ctr += 1
         return self.base.encrypt(pk, msg)
 
@@ -127,12 +127,52 @@ class BootstrappedGSW(FHEScheme):
         for i, gate in enumerate(gates):
             print(f"Evaluating gate {i} out of {len(gates)}")
             state = gate.apply(state)
-            state[len(state)] = self.encrypt(pk, self.dec_for_bootstrapping(sk, state[len(state)]))
+            state_dec = {}
+            decryption_circuit = self._decryptc(pk.ek, sk, state[len(state)])
+            for gated in decryption_circuit:
+                state_dec = gated.apply(state_dec)
+            decrypted_partial_result = round(state_dec[len(state_dec)]) % 2
+            print("Partial result:", decrypted_partial_result)
+            state[len(state)] = self.encrypt(pk, decrypted_partial_result)
         return state[len(state)]
 
-    def _decryptc(self, ek, c) -> list[Gate]:
+    def eval_old(self, circuit_path, pk, inputs, sk):
+        #TODO for now we give the secret key to use instead of the decryption circuitz
+        gates = parse_circuit(circuit_path, inputs, self.base.he, self.base.setup.q)
+        state = {}
+        for i, gate in enumerate(gates):
+            print(f"Evaluating gate {i} out of {len(gates)}")
+            state = gate.apply(state)
+            state[len(state)] = self.encrypt(pk, self.decrypt(sk, state[len(state)]))
+        return state[len(state)]
+
+    def _decryptc(self, ek, sk: SecretKey, c) -> list[Gate]:
         """Creates the decryption circuit with the given evaluation key and ciphertext hardcoded"""
-        
+        ell, G, q = self.base.setup.ell, self.base.G, self.base.setup.q
+        i = ell - 1
+        c_i = c[i, :]
+        u_i = c_i @ G
+        qhat = 2 / q
+        r = (qhat * u_i) % 2
+        print(np.shape(r))
+        #Do bit decomposition later
+        #s = np.array([np.asarray(s_i).item() for s_i in sk.s.reshape(-1)], dtype=np.uint64)
+        #s = self.base.he.BitDecomp(s)
+        s = sk.s.reshape(-1)
+        n = len(s)
+        gates: list[Gate] = []
+        for i in range(n):
+            s_i = s[i]
+            r_i = r[i]
+            gates.append(Input(2*i + 1, s_i))
+            gates.append(Input(2*i + 2, r_i))
+        for i in range(n):
+            gates.append(Mul(2*n + i + 1, [2*i+1, 2*i+2]))
+
+        gates.append(Add(3*n + 1, [2*n+1, 2*n+2]))
+        for i in range(n-2):
+            gates.append(Add(3*n + i + 2, [2*n + i + 3, 3*n + i + 1]))
+        return gates
 
     def dec_for_bootstrapping(self, sk: SecretKey, c):
         ell, G, q = self.base.setup.ell, self.base.G, self.base.setup.q
@@ -141,7 +181,7 @@ class BootstrappedGSW(FHEScheme):
         u_i = c_i @ G
         qhat = 2 / q
         r = (qhat * u_i) % 2
-        res = int(np.inner(r, sk.s.reshape(-1))) % 2
+        res = round(np.inner(r, sk.s.reshape(-1))) % 2
         return res
 
     def dec_for_bootstrapping_old(self, sk: SecretKey, c):
@@ -154,7 +194,6 @@ class BootstrappedGSW(FHEScheme):
         return int(res)
 
     def _create_evaluation_key(self, sk: SecretKey, pk: PublicKey):
-        # TODO this is very slow right now, why?
         # Get individual bits of the secret key
         #vbits = [[int(b) for b in bin(v_i.item())[2:]] for v_i in sk.v.reshape(-1)]
         s = np.array([np.asarray(s_i).item() for s_i in sk.s.reshape(-1)], dtype=np.uint64)
