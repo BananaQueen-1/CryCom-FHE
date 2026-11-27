@@ -4,6 +4,8 @@ from pathlib import Path
 from typing import override
 
 import numpy as np
+from numpy.f2py.auxfuncs import throw_error
+from numpy.ma.core import left_shift
 
 from Approx_GCD import decrypt
 from HomomorphicOperations import HomomorphicOperations
@@ -105,7 +107,7 @@ class BootstrappedGSW(FHEScheme):
 
         #In the decryption circuits, when left shifting, we pad with zeroes.
         #This is a small optimization, that we can always employ an encryption of the same zero, and return this reference.
-        self.null_reference = -1
+        self.null_reference = 0
 
     @override
     def keygen(self):
@@ -130,12 +132,17 @@ class BootstrappedGSW(FHEScheme):
             print(f"Evaluating gate {i} out of {len(gates)}")
             state = gate.apply(state)
             state_dec = {}
-            decryption_circuit = self._decryptc(pk.ek, sk, state[len(state)])
+            decryption_circuit, u, c = self._decryptcButForBits(pk.ek, sk, state[len(state)])
             for gated in decryption_circuit:
                 state_dec = gated.apply(state_dec)
-            decrypted_partial_result = round(state_dec[len(state_dec)]) % 2
-            print("Partial result:", decrypted_partial_result)
-            state[len(state)] = self.encrypt(pk, decrypted_partial_result)
+
+            uval, cval = [], []
+            for i in range(len(u)):
+                uval.append(state_dec[u[i]])
+                cval.append(state_dec[c[i]])
+
+            print("The final value of r_1 * s_1", self.r_to_float(uval) + self.r_to_float(cval))
+
         return state[len(state)]
 
     def eval_old(self, circuit_path, pk, inputs, sk):
@@ -205,10 +212,10 @@ class BootstrappedGSW(FHEScheme):
         #We won't account for the last v here, since it is assumed to overflow the range which is relevant for decryption.
         return u, v, end_index
 
-    def leftShift(self, bits, factor):
+    def left_shift(self, bits, factor):
         """
         bits is the bit representation of some value. Each index of bits is a reference to some value in the circuit.
-        We return this value left shiftet by factor.
+        We return this value left shifted by factor.
         Since we are not interested in the bits to the left of the most significant bit, we drop these.
         We pad the right of the vector with null_references to pad with zeroes.
         """
@@ -216,13 +223,20 @@ class BootstrappedGSW(FHEScheme):
 
     def carry_look_ahead_add(self, u, v, start_index, gates):
         """u and v are vectors of length ell that are references to bits"""
-        carry = [self.null_reference, v[0]]
-        for i in range(2, self.base.setup.ell):
-            new_index = start_index + 2*i - 4
-            gates.append(Mul(new_index, [carry[i-1], u[i-1]]))
-            gates.append(Add(new_index + 1, [new_index, v[i]]))
-            carry.append(new_index + 1)
-        end_index = start_index + 2*(self.base.setup.ell - 2)
+        #It is very important that very mul here is left associative, otherwise it won't work.
+        #This is a ripple carry, since it is easier to implement.
+        carry = [self.null_reference]
+        print(np.shape(u), np.shape(v))
+        for i in range(1, self.base.setup.ell):
+            new_index = start_index + 4*i - 4
+            #Look at the values for the previous bit to see if they carry over.
+            j = i - 1
+            gates.append(Mul(new_index, [u[j], v[j]])) # g_j
+            gates.append(Add(new_index + 1, [u[j], v[j]])) # p_j
+            gates.append(Mul(new_index + 2, [carry[j], new_index + 1])) #c_j \land p_j
+            gates.append(Add(new_index + 3, [new_index + 2, new_index])) # (c_j \land p_j) \oplus g_j
+            carry.append(new_index + 3)
+        end_index = start_index + 4*(self.base.setup.ell - 1) + 1
         return carry, end_index
 
     def mult_bits_constant(self, r, sc, gates, start_index):
@@ -238,39 +252,85 @@ class BootstrappedGSW(FHEScheme):
             r_sc.append(start_index + i)
         end_index = start_index + n
         return r_sc, end_index
+    
+    def make_additive_circuit(self, inputs, gates, start_index):
+        """
+        input is a matrix of bits, which can be interpreted as a vector of values in Z_q
+        return the sum of all entries of this vector in the 3-2 add representation
+        """
+        n = len(inputs)
+        # Base case
+        if n == 2:
+            return inputs, start_index
+        if n < 2:
+            raise ValueError("Expected at least two input vectors")
+        res = []
+        iterations = n // 3
+        # Reduce each group of three vectors to two vectors
+        for i in range(iterations):
+            u, v, start_index = self.ThreeTwoAddition(inputs[3 * i], inputs[3 * i + 1], inputs[3 * i + 2], start_index, gates)
+            res.append(u)
+            res.append(v)
+        # Preserve the remaining zero, one or two vectors
+        res.extend(inputs[3 * iterations:])
+        return self.make_additive_circuit(res, gates, start_index)
 
-    def mult_bits(self, r, s):
-        pass
+    def mult_bits(self, r, s, gates, start_index):
+        #Sub-Goal evaluate r1 * s1
+        n = len(r)
+        ri_sij = [] #List over all the multiplications r_i * s_ij
+        for i in range(n):
+            rsc, end_index = self.mult_bits_constant(r, s[i], gates, start_index)
+            start_index = end_index
+            ri_sij.append(rsc)
+            
+        #Left shift each bit vector with the appropriate factor
+        ri_sij_ls = [] #Here we left shift all the different multiplications, by the appropriate amount.
+        for i in range(n):
+            ri_sij_ls.append(self.left_shift(ri_sij[i], i))
+            
+        add_res, index = self.make_additive_circuit(ri_sij_ls, gates, start_index)
+        u,v = add_res[0], add_res[1]
+        c, end_index = self.carry_look_ahead_add(u, v, index, gates)
+        return u, c, end_index
 
-    def _decryptcButForBits(self, ek, sk: SecretKey, c) -> list[Gate]:
+    def r_to_float(self, r):
+        #Here r is the bit vector representation, we then try to revert it to a float
+        number = sum(int(b) * 2 ** i for i, b in enumerate(r))
+        scalar = 2**(-self.base.setup.ell + 1)
+        return number * scalar
+
+    def _decryptcButForBits(self, ek, sk: SecretKey, c):
         """Creates the decryption circuit with the given evaluation key and ciphertext hardcoded"""
         ell, G, q = self.base.setup.ell, self.base.G, self.base.setup.q
         i = ell - 1
         c_i = c[i, :]
         u_i = c_i @ G % q
         qhat = 2 / q
-        r = qhat * u_i
-        r_bitdecomposed = [self.BitDecompositionOverR(r_i) for r_i in r]
+        r_before_bitdecomp = qhat * u_i
+        r = [self.BitDecompositionOverR(r_i) for r_i in r_before_bitdecomp]
 
         s = np.array([np.asarray(s_i).item() for s_i in sk.s.reshape(-1)], dtype=np.uint64)
+        print("Initial value of r_1 * s_1: ", r_before_bitdecomp[0]*s[0])
         s = self.base.he.BitDecomp(s)
         s = np.asarray(s).reshape(-1, ell).tolist()
+        print(np.shape(r[1]), np.shape(s[1]))
+        #Sub-Goal evaluate r1 * s1
 
-        print(len(s), len(r_bitdecomposed))
+        gates = []
         n = len(s)
         gates: list[Gate] = []
+        start_index = 1
         for i in range(n):
-            s_i = s[i]
-            r_i = r[i]
-            gates.append(Input(2*i + 1, s_i))
-            gates.append(Input(2*i + 2, r_i))
-        for i in range(n):
-            gates.append(Mul(2*n + i + 1, [2*i+1, 2*i+2]))
+            s_i = s[0][i]
+            r_i = r[0][i]
+            gates.append(Input(2 * i + 1, s_i))
+            gates.append(Input(2 * i + 2, r_i))
 
-        gates.append(Add(3*n + 1, [2*n+1, 2*n+2]))
-        for i in range(n-2):
-            gates.append(Add(3*n + i + 2, [2*n + i + 3, 3*n + i + 1]))
-        return gates
+        start_index = start_index + 2 * n
+        u, c, end_index = self.mult_bits(r[0], s[0], gates, start_index)
+
+        return gates, u, c
 
     def dec_for_bootstrapping(self, sk: SecretKey, c):
         ell, G, q = self.base.setup.ell, self.base.G, self.base.setup.q
