@@ -32,7 +32,6 @@ class FHEScheme(ABC):
     def eval(self, circuit_path: Path, pk: PublicKey, inputs, sk: SecretKey):
         """Evaluation algorithm"""
 
-
 class LeveledGSW(FHEScheme):
 
     def __init__(self, setup: GSWSetup):
@@ -140,7 +139,7 @@ class BootstrappedGSW(FHEScheme):
             for i in range(len(p)):
                 pval.append(state_dec[p[i]])
                 cval.append(state_dec[c[i]])
-            print("The final value of r_1 * s_1", self.r_to_float(pval) + self.r_to_float(cval))
+            print("The final value of r_1 * s_1", self.r_to_float([(a + b) % 2 for a, b in zip(pval, cval)]))
 
         return state[len(state)]
 
@@ -211,6 +210,7 @@ class BootstrappedGSW(FHEScheme):
         Since we are not interested in the bits to the left of the most significant bit, we drop these.
         We pad the right of the vector with null_references to pad with zeroes.
         """
+
         return [self.null_reference] * factor + list(bits[:len(bits) - factor])
 
     def carry_look_ahead_add(self, u, v, start_index, gates):
@@ -230,7 +230,9 @@ class BootstrappedGSW(FHEScheme):
             gates.append(Add(new_index + 3, [new_index + 2, new_index])) # (c_j \land p_j) \oplus g_j
             carry.append(new_index + 3)
         end_index = start_index + 4*(self.base.setup.ell - 1)
-        p.append(end_index-3)
+        gates.append(Add(end_index, [u[-1], v[-1]]))  # p_{ell-1}
+        p.append(end_index)
+        end_index += 1
         return p, carry, end_index
 
     def mult_bits_constant(self, r, sc, gates, start_index):
@@ -289,16 +291,15 @@ class BootstrappedGSW(FHEScheme):
         return p, c, end_index
 
     def r_to_float(self, r):
-        number = int("".join(map(str, r)), 2)
+        number = sum(int(b) * 2 ** i for i, b in enumerate(r))
         scalar = 2 ** (-self.base.setup.ell + 1)
         return number * scalar
 
     def BitDecompositionOverR(self, r):
-        #First we note that r = (2/q)*u with u < q then we have r < 2
-        t = self.base.setup.ell-1
-        #Left shift t times, here t = 39, we assume this amount of precision to be okay for toy implemetation.
-        scalar = int(r * 2**t)
-        return [int(b) for b in format(scalar, f"0{t + 1}b")]
+        #Note, that we make this LSB first instead.
+        ell = self.base.setup.ell
+        scalar = int(r * 2 ** (ell - 1))
+        return [(scalar >> i) & 1 for i in range(ell)]
 
     def _decryptcButForBits(self, ek, sk: SecretKey, c):
         """Creates the decryption circuit with the given evaluation key and ciphertext hardcoded"""
@@ -310,16 +311,16 @@ class BootstrappedGSW(FHEScheme):
         r_before_bitdecomp = qhat * u_i
         r = [self.BitDecompositionOverR(r_i) for r_i in r_before_bitdecomp]
         print("Value of r:", r_before_bitdecomp[0])
+        print(np.shape(r))
         print("Value of r after bit decomposing and recomposing again:", self.r_to_float(r[0]))
 
         s = np.array([np.asarray(s_i).item() for s_i in sk.s.reshape(-1)], dtype=np.uint64)
-        print("Initial value of r_1 * s_1: ", (r_before_bitdecomp[1]*s[1]) % 2)
+        expected = 2 * ((int(u_i[1]) * int(s[1])) % q) / q
+        print("Initial value of r_1 * s_1: ", expected % 2)
         s = self.base.he.BitDecomp(s)
         s = np.asarray(s).reshape(-1, ell).tolist()
         print(np.shape(r[1]), np.shape(s[1]))
-        #Sub-Goal evaluate r1 * s1
 
-        gates = []
         gates: list[Gate] = []
         start_index = 1
         for i in range(ell):
@@ -328,6 +329,7 @@ class BootstrappedGSW(FHEScheme):
             gates.append(Input(2 * i + 1, s_i))
             gates.append(Input(2 * i + 2, r_i))
         gates.append(Input(self.null_reference, 0))
+
         start_index = start_index + 2 * ell + 1
         s_ref = [2 * i + 1 for i in range(ell)]
         r_ref = [2 * i + 2 for i in range(ell)]
