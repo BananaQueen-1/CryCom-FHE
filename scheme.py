@@ -102,7 +102,10 @@ class BootstrappedGSW(FHEScheme):
 
     def __init__(self, base: LeveledGSW):
         self.base = base
-        self.ctr = 0
+
+        #In the decryption circuits, when left shifting, we pad with zeroes.
+        #This is a small optimization, that we can always employ an encryption of the same zero, and return this reference.
+        self.null_reference = -1
 
     @override
     def keygen(self):
@@ -112,7 +115,6 @@ class BootstrappedGSW(FHEScheme):
 
     @override
     def encrypt(self, pk, msg):
-        self.ctr += 1
         return self.base.encrypt(pk, msg)
 
     @override
@@ -146,6 +148,7 @@ class BootstrappedGSW(FHEScheme):
             state[len(state)] = self.encrypt(pk, self.decrypt(sk, state[len(state)]))
         return state[len(state)]
 
+
     def _decryptc(self, ek, sk: SecretKey, c) -> list[Gate]:
         """Creates the decryption circuit with the given evaluation key and ciphertext hardcoded"""
         ell, G, q = self.base.setup.ell, self.base.G, self.base.setup.q
@@ -153,12 +156,107 @@ class BootstrappedGSW(FHEScheme):
         c_i = c[i, :]
         u_i = c_i @ G
         qhat = 2 / q
-        r = (qhat * u_i) % 2
-        print(np.shape(r))
-        #Do bit decomposition later
-        #s = np.array([np.asarray(s_i).item() for s_i in sk.s.reshape(-1)], dtype=np.uint64)
-        #s = self.base.he.BitDecomp(s)
+        r = qhat * u_i
         s = sk.s.reshape(-1)
+        n = len(s)
+        gates: list[Gate] = []
+        for i in range(n):
+            s_i = s[i]
+            r_i = r[i]
+            gates.append(Input(2*i + 1, s_i))
+            gates.append(Input(2*i + 2, r_i))
+        for i in range(n):
+            gates.append(Mul(2*n + i + 1, [2*i+1, 2*i+2]))
+
+        gates.append(Add(3*n + 1, [2*n+1, 2*n+2]))
+        for i in range(n-2):
+            gates.append(Add(3*n + i + 2, [2*n + i + 3, 3*n + i + 1]))
+        return gates
+
+    def BitDecompositionOverR(self, r):
+        #First we note that r = (2/q)*u with u < q then we have r < 2
+        t = self.base.setup.ell-1
+        #Left shift t times, here t = 39, we assume this amount of precision to be okay for toy implemetation.
+        scalar = int(r * 2**t)
+        return [int(b) for b in format(scalar, f"0{t + 1}b")]
+
+    def ThreeTwoAddition(self, add1, add2, add3, start_index, gates):
+        #Here i am assuming that start-index is an index that is free and where the first value can go, this might be wrong.
+        #add1, add2, add3 can be thought of as being bit vectors
+        #But actually they are lists of index values, where these index point to the gates where these bit values can be found.
+        n = len(add1)
+        u = [] #Let u be the indexes where you can find (add1 xor add2 xor add3)
+        v = [self.null_reference] #Let v be the indexes where you can find
+        for i in range(n):
+            gates.append(Add(start_index + 2*i, [add1[i], add2[i]]))
+            gates.append(Add(start_index + 2*i + 1, [start_index + 2*i, add3[i]]))
+            u.append(start_index + 2*i + 1)
+        #Here we are occupying 2n gate indexes, and u is accounted for, now we just need to compute v.
+        new_start = 2*n+start_index
+        #Now we work on the majority computation Maj(x_i, y_i, z_i) = (x_i and y_i) or (x_i and z_i) or (y_i and z_i)
+        for i in range(n-1):
+            gates.append(Mul(new_start + i*5, [add1[i], add2[i]]))
+            gates.append(Mul(new_start + i*5 +1, [add1[i], add3[i]]))
+            gates.append(Mul(new_start + i*5 +2, [add2[i], add3[i]]))
+            gates.append(Add(new_start + i*5 +3, [new_start + i*5, new_start + i*5 +1]))
+            gates.append(Add(new_start + i*5 +4, [new_start + i*5 +3, new_start + i*5 +2]))
+            v.append(new_start + i*5 + 4)
+        end_index = new_start + 5*(n - 1)
+        #We won't account for the last v here, since it is assumed to overflow the range which is relevant for decryption.
+        return u, v, end_index
+
+    def leftShift(self, bits, factor):
+        """
+        bits is the bit representation of some value. Each index of bits is a reference to some value in the circuit.
+        We return this value left shiftet by factor.
+        Since we are not interested in the bits to the left of the most significant bit, we drop these.
+        We pad the right of the vector with null_references to pad with zeroes.
+        """
+        return np.pad(bits[(factor - 1):], (self.null_reference, factor))
+
+    def carry_look_ahead_add(self, u, v, start_index, gates):
+        """u and v are vectors of length ell that are references to bits"""
+        carry = [self.null_reference, v[0]]
+        for i in range(2, self.base.setup.ell):
+            new_index = start_index + 2*i - 4
+            gates.append(Mul(new_index, [carry[i-1], u[i-1]]))
+            gates.append(Add(new_index + 1, [new_index, v[i]]))
+            carry.append(new_index + 1)
+        end_index = start_index + 2*(self.base.setup.ell - 2)
+        return carry, end_index
+
+    def mult_bits_constant(self, r, sc, gates, start_index):
+        """
+        r is a vector of references to a bit, sc is a reference to a single bit.
+        return a vector of references to r * sc
+        """
+        n = len(r)
+        r_sc = [] #Indexes where the new values r_sc can be found
+        for i  in range(n):
+            #Note that sc should be some specific value
+            gates.append(Mul(start_index + i, [r[i], sc]))
+            r_sc.append(start_index + i)
+        end_index = start_index + n
+        return r_sc, end_index
+
+    def mult_bits(self, r, s):
+        pass
+
+    def _decryptcButForBits(self, ek, sk: SecretKey, c) -> list[Gate]:
+        """Creates the decryption circuit with the given evaluation key and ciphertext hardcoded"""
+        ell, G, q = self.base.setup.ell, self.base.G, self.base.setup.q
+        i = ell - 1
+        c_i = c[i, :]
+        u_i = c_i @ G % q
+        qhat = 2 / q
+        r = qhat * u_i
+        r_bitdecomposed = [self.BitDecompositionOverR(r_i) for r_i in r]
+
+        s = np.array([np.asarray(s_i).item() for s_i in sk.s.reshape(-1)], dtype=np.uint64)
+        s = self.base.he.BitDecomp(s)
+        s = np.asarray(s).reshape(-1, ell).tolist()
+
+        print(len(s), len(r_bitdecomposed))
         n = len(s)
         gates: list[Gate] = []
         for i in range(n):
