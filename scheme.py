@@ -4,10 +4,7 @@ from pathlib import Path
 from typing import override
 
 import numpy as np
-from numpy.f2py.auxfuncs import throw_error
-from numpy.ma.core import left_shift
 
-from Approx_GCD import decrypt
 from HomomorphicOperations import HomomorphicOperations
 from circuit import parse_circuit
 from gate import Gate, Mul, Add, Input
@@ -78,8 +75,9 @@ class LeveledGSW(FHEScheme):
     def _secret_keygen(self):
         # sample t from Z_q^n
         n, q = self.setup.n, self.setup.q
-        t = np.array([secrets.randbelow(q) for _ in range(n)], dtype=np.uint64)
+        t = np.array([secrets.randbelow(2) for _ in range(n)], dtype=np.uint64)
         t = t.reshape(n, 1)
+
         # sk = (1, -t) with -t in mod q representation
         sk = np.concatenate(([1], (q - t.reshape(-1)))).astype(np.uint64).reshape(n + 1, 1)
         v = self.he.Powersof2(self.G, sk)
@@ -131,17 +129,10 @@ class BootstrappedGSW(FHEScheme):
             print(f"Evaluating gate {i} out of {len(gates)}")
             state = gate.apply(state)
             state_dec = {}
-            decryption_circuit, p, c = self._decryptcButForBits(pk.ek, sk, state[len(state)])
+            decryption_circuit, res = self._decryptcButForBits(pk.ek, sk, state[len(state)])
             for j, gated in enumerate(decryption_circuit):
-                print(f"Evaluating Decryption gate {j} out of {len(decryption_circuit)}")
                 state_dec = gated.apply(state_dec)
-
-            pval, cval = [], []
-            for i in range(len(p)):
-                pval.append(state_dec[p[i]])
-                cval.append(state_dec[c[i]])
-            print("The final value of r_1 * s_1", self.r_to_float([(a + b) % 2 for a, b in zip(pval, cval)]))
-
+            print("Result from the decryption circuit:", state_dec[res])
         return state[len(state)]
 
     def eval_old(self, circuit_path, pk, inputs, sk):
@@ -187,22 +178,35 @@ class BootstrappedGSW(FHEScheme):
         u = [] #Let u be the indexes where you can find (add1 xor add2 xor add3)
         v = [self.null_reference] #Let v be the indexes where you can find
         for i in range(n):
-            gates.append(Add(start_index + 2*i, [add1[i], add2[i]]))
-            gates.append(Add(start_index + 2*i + 1, [start_index + 2*i, add3[i]]))
-            u.append(start_index + 2*i + 1)
+            ref = start_index + 2*i
+            ref, new_ref = self._add(add1[i], add2[i], gates, ref)
+            ref, new_ref = self._add(ref, add3[i], gates, new_ref)
+            u.append(ref)
         #Here we are occupying 2n gate indexes, and u is accounted for, now we just need to compute v.
         new_start = 2*n+start_index
         #Now we work on the majority computation Maj(x_i, y_i, z_i) = (x_i and y_i) or (x_i and z_i) or (y_i and z_i)
         for i in range(n-1):
-            gates.append(Mul(new_start + i*5, [add1[i], add2[i]]))
-            gates.append(Mul(new_start + i*5 +1, [add1[i], add3[i]]))
-            gates.append(Mul(new_start + i*5 +2, [add2[i], add3[i]]))
-            gates.append(Add(new_start + i*5 +3, [new_start + i*5, new_start + i*5 +1]))
-            gates.append(Add(new_start + i*5 +4, [new_start + i*5 +3, new_start + i*5 +2]))
-            v.append(new_start + i*5 + 4)
-        end_index = new_start + 5*(n - 1)
+            ref = new_start + i*4
+
+            ref1, new_ref = self._mult(add1[i], add2[i], gates, ref)
+            ref2, new_ref = self._add(add1[i], add2[i], gates, new_ref)
+            ref3, new_ref = self._mult(ref2, add3[i], gates, new_ref)
+            ref4, new_ref = self._add(ref3, ref1, gates, new_ref)
+            v.append(ref4)
+        end_index = new_start + 4*(n - 1)
         #We won't account for the last v here, since it is assumed to overflow the range which is relevant for decryption.
         return u, v, end_index
+
+    def _add(self, a, b, gates, idx):
+        if a == self.null_reference: return b, idx  # x xor 0 = x
+        if b == self.null_reference: return a, idx
+        gates.append(Add(idx, [a, b]))
+        return idx, idx + 1
+
+    def _mult(self, a, b, gates, idx):
+        if self.null_reference in (a, b): return self.null_reference, idx  # x and 0 = 0
+        gates.append(Mul(idx, [a, b]))
+        return idx, idx + 1
 
     def left_shift(self, bits, factor):
         """
@@ -236,19 +240,19 @@ class BootstrappedGSW(FHEScheme):
         end_index += 1
         return p, carry, end_index
 
-    def mult_bits_constant(self, r, sc, gates, start_index):
+    def mult_bits_constant(self, r, tc):
         """
-        r is a vector of references to a bit, sc is a reference to a single bit.
-        return a vector of references to r * sc
+        r is a vector of known bits, tc is a reference to a single bit.
+        return a vector of references to r * tc
         """
-        n = len(r)
-        r_sc = [] #Indexes where the new values r_sc can be found
-        for i  in range(n):
-            #Note that sc should be some specific value
-            gates.append(Mul(start_index + i, [r[i], sc]))
-            r_sc.append(start_index + i)
-        end_index = start_index + n
-        return r_sc, end_index
+        r_tc = [] #Indexes where the new values r_tc can be found
+        for i in range(len(r)):
+            #Note that tc should be some specific value
+            ref = 0
+            if r[i] == 0: ref = self.null_reference
+            if r[i] == 1: ref = tc
+            r_tc.append(ref)
+        return r_tc
     
     def make_additive_circuit(self, inputs, gates, start_index):
         """
@@ -272,13 +276,13 @@ class BootstrappedGSW(FHEScheme):
         res.extend(inputs[3 * iterations:])
         return self.make_additive_circuit(res, gates, start_index)
 
-    def mult_bits(self, r, s, gates, start_index):
-        #Sub-Goal evaluate r1 * s1
+    """
+    def mult_bits(self, r, t_bit_ref, gates, start_index):
+        #r is the vector of known bits, t_bit is a reference to a single bit
         n = len(r)
         ri_sij = [] #List over all the multiplications r_i * s_ij
         for i in range(n):
-            rsc, end_index = self.mult_bits_constant(r, s[i], gates, start_index)
-            start_index = end_index
+            rsc = self.mult_bits_constant(r, s[i], gates, start_index)
             ri_sij.append(rsc)
             
         #Left shift each bit vector with the appropriate factor
@@ -288,8 +292,8 @@ class BootstrappedGSW(FHEScheme):
             
         add_res, end_index = self.make_additive_circuit(ri_sij_ls, gates, start_index)
         u, v = add_res[0], add_res[1]
-        #p, c, end_index = self.carry_look_ahead_add(u, v, index, gates)
         return u, v, end_index
+    """
 
     def r_to_float(self, r):
         number = sum(int(b) * 2 ** i for i, b in enumerate(r))
@@ -302,6 +306,14 @@ class BootstrappedGSW(FHEScheme):
         scalar = int(r * 2 ** (ell - 1))
         return [(scalar >> i) & 1 for i in range(ell)]
 
+    def round_bits(self, p, c, gates, start_index):
+        #First compute the first integer bit, then compute the rounding bit
+        gates.append(Add(start_index, [p[-1], c[-1]]))
+        gates.append(Add(start_index + 1, [p[-2], c[-2]]))
+        # Round to nearest integer modulo 2
+        gates.append(Add(start_index + 2, [start_index, start_index + 1]))
+        return start_index + 2, start_index + 3
+
     def _decryptcButForBits(self, ek, sk: SecretKey, c):
         """Creates the decryption circuit with the given evaluation key and ciphertext hardcoded"""
         ell, G, q, n = self.base.setup.ell, self.base.G, self.base.setup.q, self.base.setup.n
@@ -309,50 +321,51 @@ class BootstrappedGSW(FHEScheme):
         c_i = c[i, :]
         u_i = c_i @ G % q
         qhat = 2 / q
-        r_before_bitdecomp = qhat * u_i
+        r_first = qhat * u_i
+        r_0 = [self.BitDecompositionOverR(r_i) for r_i in r_first][0]
+        r_before_bitdecomp = (-(qhat * u_i)) % 2
         r = [self.BitDecompositionOverR(r_i) for r_i in r_before_bitdecomp]
-        #print("Value of r:", r_before_bitdecomp[0])
-        #print("Value of r after bit decomposing and recomposing again:", self.r_to_float(r[0]))
-
+        r[0] = r_0
+        #We want to change this, such that now we just use this t, t is now bits, which should make it a lot more simple.
+        t = [(-int(s_i)) % q for s_i in sk.s.reshape(-1)[1:]]
         s = np.array([np.asarray(s_i).item() for s_i in sk.s.reshape(-1)], dtype=np.uint64)
-        #expected = 2 * ((int(u_i[1]) * int(s[1])) % q) / q
-        #print("Initial value of r_1 * s_1: ", expected % 2)
-        print("Expected result: ", np.inner(r_before_bitdecomp, s) % 2)
+        print("Expected result: ", np.round(np.inner(r_before_bitdecomp, s)) % 2)
         s = self.base.he.BitDecomp(s)
         s = np.asarray(s).reshape(-1, ell).tolist()
 
         gates: list[Gate] = []
         start_index = 1
-        s_refs, r_refs = [], []
-        for i in range(n + 1):
-            s_ref = []
-            r_ref = []
-            for j in range(ell):
-                s_i = s[i][j]
-                r_i = r[i][j]
-                gates.append(Input(start_index + 1, s_i))
-                gates.append(Input(start_index + 2, r_i))
-                s_ref.append(start_index + 1)
-                r_ref.append(start_index + 2)
-                start_index = start_index + 2
-            s_refs.append(s_ref)
-            r_refs.append(r_ref)
+        t_refs = []
+        for i in range(n):
+            gates.append(Input(start_index, t[i]))
+            t_refs.append(start_index)
+            start_index = start_index + 1
         gates.append(Input(self.null_reference, 0))
         start_index += 1
 
+        r0_indexes = []
+        for i in range(ell):
+            gates.append(Input(start_index, r_0[i]))
+            r0_indexes.append(start_index)
+            start_index += 1
+
         partial_products = []
-        for i in range(n + 1):
-            u, v, end_index = self.mult_bits(r_refs[i], s_refs[i], gates, start_index)
-            partial_products.append(u)
-            partial_products.append(v)
-            start_index = end_index
+        partial_products.append(r0_indexes)
+        for i in range(1, n + 1):
+            rtc = self.mult_bits_constant(r[i], t_refs[i-1])
+            partial_products.append(rtc)
 
         res, end_index = self.make_additive_circuit(partial_products, gates, start_index)
         start_index = end_index
         u, v = res[0], res[1]
+
         p, c, end_index = self.carry_look_ahead_add(u, v, start_index, gates)
-        print("Size of gates", np.size(gates))
-        return gates, p, c
+        start_index = end_index
+
+        res, end_index = self.round_bits(p,c,gates, start_index)
+
+        print("Size of gates:", np.size(gates))
+        return gates, res
 
     def dec_for_bootstrapping(self, sk: SecretKey, c):
         ell, G, q = self.base.setup.ell, self.base.G, self.base.setup.q

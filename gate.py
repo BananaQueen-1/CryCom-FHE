@@ -16,9 +16,8 @@ class Input(Gate):
         self.protocol = protocol
 
     def apply(self, input: dict[int, any]) -> dict[int, any]:
-        if self.protocol is None:
-            return input | {self.gate_number: self.value}
-        return input | {self.gate_number: self.value}
+        input[self.gate_number] = self.value
+        return input
 
 class Add(Gate):
     def __init__(self, gate_number: int, args: list[int], protocol=None):
@@ -31,8 +30,10 @@ class Add(Gate):
 
     def apply(self, input: dict[int, any]) -> dict[int, any]:
         if self.protocol is None:
-            return input | {self.gate_number: (input[self.arg1] + input[self.arg2]) % 2}
-        return input | {self.gate_number: self.protocol.Add(input[self.arg1], input[self.arg2])}
+            input[self.gate_number] = (input[self.arg1] + input[self.arg2]) % 2
+            return input
+        input[self.gate_number] = self.protocol.Add(input[self.arg1], input[self.arg2])
+        return input
 
 class Mul(Gate):
     def __init__(self, gate_number: int, args: list[int], protocol=None, v=None, q=None):
@@ -50,10 +51,12 @@ class Mul(Gate):
         # Recall u is the message
         # Therefore Cv - uv = e
         if self.protocol is None:
-            return input | {self.gate_number: (input[self.arg1] * input[self.arg2]) % 2}
+            input[self.gate_number] = (input[self.arg1] * input[self.arg2]) % 2
+            return input
         mul_res = self.protocol.Mul(input[self.arg1], input[self.arg2])
         #print(f'error at gate: {self.gate_number} is {np.max((mul_res @ self.v - self.v) % self.q)}')
-        return input | {self.gate_number: mul_res}
+        input[self.gate_number] = mul_res
+        return input
 
 class MulC(Gate):
     def __init__(self, gate_number: int, args: list[int], protocol=None):
@@ -66,5 +69,7 @@ class MulC(Gate):
 
     def apply(self, input: dict[int, any]) -> dict[int, any]:
         if self.protocol is None:
-            return input | {self.gate_number: (input[self.arg1] * input[self.arg2]) % 2}
-        return input | {self.gate_number: self.protocol.MulC(input[self.arg1], input[self.arg2])}
+            input[self.gate_number] = (input[self.arg1] * input[self.arg2]) % 2
+            return input
+        input[self.gate_number] = self.protocol.MulC(input[self.arg1], input[self.arg2])
+        return input
