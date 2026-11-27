@@ -132,16 +132,15 @@ class BootstrappedGSW(FHEScheme):
             print(f"Evaluating gate {i} out of {len(gates)}")
             state = gate.apply(state)
             state_dec = {}
-            decryption_circuit, u, c = self._decryptcButForBits(pk.ek, sk, state[len(state)])
+            decryption_circuit, p, c = self._decryptcButForBits(pk.ek, sk, state[len(state)])
             for gated in decryption_circuit:
                 state_dec = gated.apply(state_dec)
 
-            uval, cval = [], []
-            for i in range(len(u)):
-                uval.append(state_dec[u[i]])
+            pval, cval = [], []
+            for i in range(len(p)):
+                pval.append(state_dec[p[i]])
                 cval.append(state_dec[c[i]])
-
-            print("The final value of r_1 * s_1", self.r_to_float(uval) + self.r_to_float(cval))
+            print("The final value of r_1 * s_1", self.r_to_float(pval) + self.r_to_float(cval))
 
         return state[len(state)]
 
@@ -219,18 +218,20 @@ class BootstrappedGSW(FHEScheme):
         #It is very important that very mul here is left associative, otherwise it won't work.
         #This is a ripple carry, since it is easier to implement.
         carry = [self.null_reference]
-        print(np.shape(u), np.shape(v))
+        p = []
         for i in range(1, self.base.setup.ell):
             new_index = start_index + 4*i - 4
             #Look at the values for the previous bit to see if they carry over.
             j = i - 1
             gates.append(Mul(new_index, [u[j], v[j]])) # g_j
             gates.append(Add(new_index + 1, [u[j], v[j]])) # p_j
+            p.append(new_index+1)
             gates.append(Mul(new_index + 2, [carry[j], new_index + 1])) #c_j \land p_j
             gates.append(Add(new_index + 3, [new_index + 2, new_index])) # (c_j \land p_j) \oplus g_j
             carry.append(new_index + 3)
         end_index = start_index + 4*(self.base.setup.ell - 1)
-        return carry, end_index
+        p.append(end_index-3)
+        return p, carry, end_index
 
     def mult_bits_constant(self, r, sc, gates, start_index):
         """
@@ -284,8 +285,8 @@ class BootstrappedGSW(FHEScheme):
             
         add_res, index = self.make_additive_circuit(ri_sij_ls, gates, start_index)
         u,v = add_res[0], add_res[1]
-        c, end_index = self.carry_look_ahead_add(u, v, index, gates)
-        return u, c, end_index
+        p, c, end_index = self.carry_look_ahead_add(u, v, index, gates)
+        return p, c, end_index
 
     def r_to_float(self, r):
         number = int("".join(map(str, r)), 2)
@@ -330,9 +331,9 @@ class BootstrappedGSW(FHEScheme):
         start_index = start_index + 2 * ell + 1
         s_ref = [2 * i + 1 for i in range(ell)]
         r_ref = [2 * i + 2 for i in range(ell)]
-        u, c, end_index = self.mult_bits(r_ref, s_ref, gates, start_index)
+        p, c, end_index = self.mult_bits(r_ref, s_ref, gates, start_index)
 
-        return gates, u, c
+        return gates, p, c
 
     def dec_for_bootstrapping(self, sk: SecretKey, c):
         ell, G, q = self.base.setup.ell, self.base.G, self.base.setup.q
