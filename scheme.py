@@ -129,10 +129,10 @@ class BootstrappedGSW(FHEScheme):
             print(f"Evaluating gate {i} out of {len(gates)}")
             state = gate.apply(state)
             state_dec = {}
-            decryption_circuit, res = self._decryptcButForBits(pk.ek, sk, state[len(state)])
+            decryption_circuit, res = self._decryptcButForBits(pk, sk, state[len(state)])
             for j, gated in enumerate(decryption_circuit):
-                state_dec = gated.apply(state_dec)
-            print("Result from the decryption circuit:", state_dec[res])
+                state_dec = gated.apply(state_dec, self.base.he)
+            print("Result from the decryption circuit:", self.dec_for_bootstrapping(sk, state_dec[res]))
         return state[len(state)]
 
     def eval_old(self, circuit_path, pk, inputs, sk):
@@ -314,7 +314,7 @@ class BootstrappedGSW(FHEScheme):
         gates.append(Add(start_index + 2, [start_index, start_index + 1]))
         return start_index + 2, start_index + 3
 
-    def _decryptcButForBits(self, ek, sk: SecretKey, c):
+    def _decryptcButForBits(self, pk, sk: SecretKey, c):
         """Creates the decryption circuit with the given evaluation key and ciphertext hardcoded"""
         ell, G, q, n = self.base.setup.ell, self.base.G, self.base.setup.q, self.base.setup.n
         i = ell - 1
@@ -328,6 +328,8 @@ class BootstrappedGSW(FHEScheme):
         r[0] = r_0
         #We want to change this, such that now we just use this t, t is now bits, which should make it a lot more simple.
         t = [(-int(s_i)) % q for s_i in sk.s.reshape(-1)[1:]]
+        t_enc = self._create_evaluation_key(t, pk)
+
         s = np.array([np.asarray(s_i).item() for s_i in sk.s.reshape(-1)], dtype=np.uint64)
         print("Expected result: ", np.round(np.inner(r_before_bitdecomp, s)) % 2)
         s = self.base.he.BitDecomp(s)
@@ -337,15 +339,16 @@ class BootstrappedGSW(FHEScheme):
         start_index = 1
         t_refs = []
         for i in range(n):
-            gates.append(Input(start_index, t[i]))
+            gates.append(Input(start_index, t_enc[i]))
             t_refs.append(start_index)
             start_index = start_index + 1
-        gates.append(Input(self.null_reference, 0))
+        gates.append(Input(self.null_reference, self.encrypt(pk,0)))
         start_index += 1
 
         r0_indexes = []
         for i in range(ell):
-            gates.append(Input(start_index, r_0[i]))
+            #This is not optimal to encrypt these values, should probably be optimised later.
+            gates.append(Input(start_index, self.encrypt(pk, r_0[i])))
             r0_indexes.append(start_index)
             start_index += 1
 
@@ -386,13 +389,7 @@ class BootstrappedGSW(FHEScheme):
         res = (2 * uisk // q) % 2
         return int(res)
 
-    def _create_evaluation_key(self, sk: SecretKey, pk: PublicKey):
-        # Get individual bits of the secret key
-        #vbits = [[int(b) for b in bin(v_i.item())[2:]] for v_i in sk.v.reshape(-1)]
-        s = np.array([np.asarray(s_i).item() for s_i in sk.s.reshape(-1)], dtype=np.uint64)
-        sbits = self.base.he.BitDecomp(s)
-        # Encrypt all bits of the secret key
-        #ek = [[self.encrypt(pk, b) for b in vb] for vb in vbits]
-        print(len(sbits))
-        ek = [self.encrypt(pk, sb) for sb in sbits]
+    def _create_evaluation_key(self, t, pk):
+        # Get encryption of the bits in t.
+        ek = [self.encrypt(pk, tdog) for tdog in t]
         return ek
