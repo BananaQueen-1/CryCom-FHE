@@ -34,7 +34,7 @@ if __name__ == '__main__':
             assert result == truth_table[i][j]
     print("Hurrai")
     """
-    for i in range(10):
+    for i in range(1):
         setup = InsecureSetup(24, 1)
         scheme = BootstrappedGSW(LeveledGSW(setup))
         sk, pk = scheme.keygen()

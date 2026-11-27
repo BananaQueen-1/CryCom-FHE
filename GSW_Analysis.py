@@ -56,8 +56,8 @@ class error_analysis:
 
     def setup_insecure(self):
         #clearly insecure setup
-        self.n = 8
-        self.ell = 40
+        self.n = 4
+        self.ell = 20
         self.q = 2 ** self.ell
         self.N = (self.n + 1) * self.ell
         self.m = 1 + 2 * self.n * (self.ell + 2)

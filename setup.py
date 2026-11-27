@@ -45,8 +45,8 @@ class HaleviSetup(GSWSetup):
 class InsecureSetup(GSWSetup):
     security_param: int
     L: int
-    n: int = 8
-    ell: int = 40
+    n: int = 4
+    ell: int = 20
     q: int = field(init=False)
     N: int = field(init=False)
     m: int = field(init=False)
