@@ -132,7 +132,8 @@ class BootstrappedGSW(FHEScheme):
             state = gate.apply(state)
             state_dec = {}
             decryption_circuit, p, c = self._decryptcButForBits(pk.ek, sk, state[len(state)])
-            for gated in decryption_circuit:
+            for j, gated in enumerate(decryption_circuit):
+                print(f"Evaluating Decryption gate {j} out of {len(decryption_circuit)}")
                 state_dec = gated.apply(state_dec)
 
             pval, cval = [], []
@@ -285,10 +286,10 @@ class BootstrappedGSW(FHEScheme):
         for i in range(n):
             ri_sij_ls.append(self.left_shift(ri_sij[i], i))
             
-        add_res, index = self.make_additive_circuit(ri_sij_ls, gates, start_index)
-        u,v = add_res[0], add_res[1]
-        p, c, end_index = self.carry_look_ahead_add(u, v, index, gates)
-        return p, c, end_index
+        add_res, end_index = self.make_additive_circuit(ri_sij_ls, gates, start_index)
+        u, v = add_res[0], add_res[1]
+        #p, c, end_index = self.carry_look_ahead_add(u, v, index, gates)
+        return u, v, end_index
 
     def r_to_float(self, r):
         number = sum(int(b) * 2 ** i for i, b in enumerate(r))
@@ -303,38 +304,54 @@ class BootstrappedGSW(FHEScheme):
 
     def _decryptcButForBits(self, ek, sk: SecretKey, c):
         """Creates the decryption circuit with the given evaluation key and ciphertext hardcoded"""
-        ell, G, q = self.base.setup.ell, self.base.G, self.base.setup.q
+        ell, G, q, n = self.base.setup.ell, self.base.G, self.base.setup.q, self.base.setup.n
         i = ell - 1
         c_i = c[i, :]
         u_i = c_i @ G % q
         qhat = 2 / q
         r_before_bitdecomp = qhat * u_i
         r = [self.BitDecompositionOverR(r_i) for r_i in r_before_bitdecomp]
-        print("Value of r:", r_before_bitdecomp[0])
-        print(np.shape(r))
-        print("Value of r after bit decomposing and recomposing again:", self.r_to_float(r[0]))
+        #print("Value of r:", r_before_bitdecomp[0])
+        #print("Value of r after bit decomposing and recomposing again:", self.r_to_float(r[0]))
 
         s = np.array([np.asarray(s_i).item() for s_i in sk.s.reshape(-1)], dtype=np.uint64)
-        expected = 2 * ((int(u_i[1]) * int(s[1])) % q) / q
-        print("Initial value of r_1 * s_1: ", expected % 2)
+        #expected = 2 * ((int(u_i[1]) * int(s[1])) % q) / q
+        #print("Initial value of r_1 * s_1: ", expected % 2)
+        print("Expected result: ", np.inner(r_before_bitdecomp, s) % 2)
         s = self.base.he.BitDecomp(s)
         s = np.asarray(s).reshape(-1, ell).tolist()
-        print(np.shape(r[1]), np.shape(s[1]))
 
         gates: list[Gate] = []
         start_index = 1
-        for i in range(ell):
-            s_i = s[1][i]
-            r_i = r[1][i]
-            gates.append(Input(2 * i + 1, s_i))
-            gates.append(Input(2 * i + 2, r_i))
+        s_refs, r_refs = [], []
+        for i in range(n + 1):
+            s_ref = []
+            r_ref = []
+            for j in range(ell):
+                s_i = s[i][j]
+                r_i = r[i][j]
+                gates.append(Input(start_index + 1, s_i))
+                gates.append(Input(start_index + 2, r_i))
+                s_ref.append(start_index + 1)
+                r_ref.append(start_index + 2)
+                start_index = start_index + 2
+            s_refs.append(s_ref)
+            r_refs.append(r_ref)
         gates.append(Input(self.null_reference, 0))
+        start_index += 1
 
-        start_index = start_index + 2 * ell + 1
-        s_ref = [2 * i + 1 for i in range(ell)]
-        r_ref = [2 * i + 2 for i in range(ell)]
-        p, c, end_index = self.mult_bits(r_ref, s_ref, gates, start_index)
+        partial_products = []
+        for i in range(n + 1):
+            u, v, end_index = self.mult_bits(r_refs[i], s_refs[i], gates, start_index)
+            partial_products.append(u)
+            partial_products.append(v)
+            start_index = end_index
 
+        res, end_index = self.make_additive_circuit(partial_products, gates, start_index)
+        start_index = end_index
+        u, v = res[0], res[1]
+        p, c, end_index = self.carry_look_ahead_add(u, v, start_index, gates)
+        print("Size of gates", np.size(gates))
         return gates, p, c
 
     def dec_for_bootstrapping(self, sk: SecretKey, c):
