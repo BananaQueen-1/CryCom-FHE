@@ -180,13 +180,6 @@ class BootstrappedGSW(FHEScheme):
             gates.append(Add(3*n + i + 2, [2*n + i + 3, 3*n + i + 1]))
         return gates
 
-    def BitDecompositionOverR(self, r):
-        #First we note that r = (2/q)*u with u < q then we have r < 2
-        t = self.base.setup.ell-1
-        #Left shift t times, here t = 39, we assume this amount of precision to be okay for toy implemetation.
-        scalar = int(r * 2**t)
-        return [int(b) for b in format(scalar, f"0{t + 1}b")]
-
     def ThreeTwoAddition(self, add1, add2, add3, start_index, gates):
         #Here i am assuming that start-index is an index that is free and where the first value can go, this might be wrong.
         #add1, add2, add3 can be thought of as being bit vectors
@@ -219,7 +212,7 @@ class BootstrappedGSW(FHEScheme):
         Since we are not interested in the bits to the left of the most significant bit, we drop these.
         We pad the right of the vector with null_references to pad with zeroes.
         """
-        return np.pad(bits[(factor - 1):], (self.null_reference, factor))
+        return [self.null_reference] * factor + list(bits[:len(bits) - factor])
 
     def carry_look_ahead_add(self, u, v, start_index, gates):
         """u and v are vectors of length ell that are references to bits"""
@@ -236,7 +229,7 @@ class BootstrappedGSW(FHEScheme):
             gates.append(Mul(new_index + 2, [carry[j], new_index + 1])) #c_j \land p_j
             gates.append(Add(new_index + 3, [new_index + 2, new_index])) # (c_j \land p_j) \oplus g_j
             carry.append(new_index + 3)
-        end_index = start_index + 4*(self.base.setup.ell - 1) + 1
+        end_index = start_index + 4*(self.base.setup.ell - 1)
         return carry, end_index
 
     def mult_bits_constant(self, r, sc, gates, start_index):
@@ -295,10 +288,16 @@ class BootstrappedGSW(FHEScheme):
         return u, c, end_index
 
     def r_to_float(self, r):
-        #Here r is the bit vector representation, we then try to revert it to a float
-        number = sum(int(b) * 2 ** i for i, b in enumerate(r))
-        scalar = 2**(-self.base.setup.ell + 1)
+        number = int("".join(map(str, r)), 2)
+        scalar = 2 ** (-self.base.setup.ell + 1)
         return number * scalar
+
+    def BitDecompositionOverR(self, r):
+        #First we note that r = (2/q)*u with u < q then we have r < 2
+        t = self.base.setup.ell-1
+        #Left shift t times, here t = 39, we assume this amount of precision to be okay for toy implemetation.
+        scalar = int(r * 2**t)
+        return [int(b) for b in format(scalar, f"0{t + 1}b")]
 
     def _decryptcButForBits(self, ek, sk: SecretKey, c):
         """Creates the decryption circuit with the given evaluation key and ciphertext hardcoded"""
@@ -309,26 +308,29 @@ class BootstrappedGSW(FHEScheme):
         qhat = 2 / q
         r_before_bitdecomp = qhat * u_i
         r = [self.BitDecompositionOverR(r_i) for r_i in r_before_bitdecomp]
+        print("Value of r:", r_before_bitdecomp[0])
+        print("Value of r after bit decomposing and recomposing again:", self.r_to_float(r[0]))
 
         s = np.array([np.asarray(s_i).item() for s_i in sk.s.reshape(-1)], dtype=np.uint64)
-        print("Initial value of r_1 * s_1: ", r_before_bitdecomp[0]*s[0])
+        print("Initial value of r_1 * s_1: ", (r_before_bitdecomp[1]*s[1]) % 2)
         s = self.base.he.BitDecomp(s)
         s = np.asarray(s).reshape(-1, ell).tolist()
         print(np.shape(r[1]), np.shape(s[1]))
         #Sub-Goal evaluate r1 * s1
 
         gates = []
-        n = len(s)
         gates: list[Gate] = []
         start_index = 1
-        for i in range(n):
-            s_i = s[0][i]
-            r_i = r[0][i]
+        for i in range(ell):
+            s_i = s[1][i]
+            r_i = r[1][i]
             gates.append(Input(2 * i + 1, s_i))
             gates.append(Input(2 * i + 2, r_i))
-
-        start_index = start_index + 2 * n
-        u, c, end_index = self.mult_bits(r[0], s[0], gates, start_index)
+        gates.append(Input(self.null_reference, 0))
+        start_index = start_index + 2 * ell + 1
+        s_ref = [2 * i + 1 for i in range(ell)]
+        r_ref = [2 * i + 2 for i in range(ell)]
+        u, c, end_index = self.mult_bits(r_ref, s_ref, gates, start_index)
 
         return gates, u, c
 

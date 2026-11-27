@@ -31,7 +31,7 @@ class Add(Gate):
 
     def apply(self, input: dict[int, any]) -> dict[int, any]:
         if self.protocol is None:
-            return input | {self.gate_number: input[self.arg1] + input[self.arg2]}
+            return input | {self.gate_number: (input[self.arg1] + input[self.arg2]) % 2}
         return input | {self.gate_number: self.protocol.Add(input[self.arg1], input[self.arg2])}
 
 class Mul(Gate):
@@ -50,7 +50,7 @@ class Mul(Gate):
         # Recall u is the message
         # Therefore Cv - uv = e
         if self.protocol is None:
-            return input | {self.gate_number: input[self.arg1] * input[self.arg2]}
+            return input | {self.gate_number: (input[self.arg1] * input[self.arg2]) % 2}
         mul_res = self.protocol.Mul(input[self.arg1], input[self.arg2])
         #print(f'error at gate: {self.gate_number} is {np.max((mul_res @ self.v - self.v) % self.q)}')
         return input | {self.gate_number: mul_res}
@@ -66,5 +66,5 @@ class MulC(Gate):
 
     def apply(self, input: dict[int, any]) -> dict[int, any]:
         if self.protocol is None:
-            return input | {self.gate_number: input[self.arg1] * input[self.arg2]}
+            return input | {self.gate_number: (input[self.arg1] * input[self.arg2]) % 2}
         return input | {self.gate_number: self.protocol.MulC(input[self.arg1], input[self.arg2])}
