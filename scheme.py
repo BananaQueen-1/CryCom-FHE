@@ -159,19 +159,23 @@ class BootstrappedGSW(FHEScheme):
     def eval_for_experiment(self, circuit_path, pk, inputs, sk):
         gates = parse_circuit(circuit_path, inputs)
         state = {}
+        before_res = 1
         for i, gate in enumerate(gates):
             if isinstance(gate, Input):
                 state = gate.apply(state)
             if not isinstance(gate, Input):
                 print(f"Evaluating gate {i} out of {len(gates)}")
                 #First compute all the values on the circuit.
-                state_test = gate.apply(state, self.base.he)
+                state = gate.apply(state, self.base.he)
                 state_dec_test = {}
                 decryption_circuit_test, res_test = self._decryptcButForBitsButWithoutEncryptions(pk, sk, state[len(state)])
                 for j, gated in enumerate(decryption_circuit_test):
                     state_dec_test = gated.apply(state_dec_test)
 
-                state = gate.apply(state, self.base.he)
+                print("q: ", self.base.setup.q)
+                print("Error before refreshing: ", compute_error(state[len(state)], sk.v, self.base.setup.q, before_res))
+                before_res = state_dec_test[res_test]
+
                 state_dec = {}
                 decryption_circuit, res = self._decryptcButForBits(pk, sk, state[len(state)])
                 for j, gated in enumerate(decryption_circuit):

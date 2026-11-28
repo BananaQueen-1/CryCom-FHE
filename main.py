@@ -39,7 +39,7 @@ if __name__ == '__main__':
 
     sk, pk = scheme.keygen()
     c = scheme.encrypt(pk, 1)
-    eval_res = scheme.eval_for_experiment("circuits/power100_right.circuit", pk, [c], sk)
+    eval_res = scheme.eval_for_experiment("circuits/power100_left.circuit", pk, [c], sk)
     res = scheme.dec_for_bootstrapping(sk, eval_res)
     print("Result was", res)
     assert res == 1
