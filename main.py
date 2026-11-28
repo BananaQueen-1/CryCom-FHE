@@ -4,7 +4,7 @@ import numpy as np
 
 from Alice import Alice
 from Bob import Bob
-from scheme import LeveledGSW, BootstrappedGSW
+from scheme import LeveledGSW, BootstrappedGSW, ExperimentalBootstrappedGSW
 from setup import InsecureSetup
 
 if __name__ == '__main__':
@@ -35,12 +35,12 @@ if __name__ == '__main__':
     print("Hurrai")
     """
     setup = InsecureSetup(24, 1, n=4,ell=48)
-    scheme = BootstrappedGSW(LeveledGSW(setup))
+    scheme = ExperimentalBootstrappedGSW(LeveledGSW(setup))
 
     sk, pk = scheme.keygen()
     c = scheme.encrypt(pk, 1)
-    eval_res = scheme.eval_for_experiment("circuits/power100_left.circuit", pk, [c], sk)
-    res = scheme.dec_for_bootstrapping(sk, eval_res)
+    eval_res = scheme.eval("circuits/power10.circuit", pk, [c], sk)
+    res = scheme.decrypt(sk, eval_res)
     print("Result was", res)
     assert res == 1
 
