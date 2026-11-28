@@ -36,14 +36,13 @@ if __name__ == '__main__':
     """
     setup = InsecureSetup(24, 1, n=4,ell=48)
     scheme = BootstrappedGSW(LeveledGSW(setup))
-    for i in range(1):
 
-        sk, pk = scheme.keygen()
-        c = scheme.encrypt(pk, 1)
-        eval_res = scheme.eval("circuits/power10.circuit", pk, [c], sk)
-        res = scheme.dec_for_bootstrapping(sk, eval_res)
-        print("Result was", res)
-        assert res == 1
+    sk, pk = scheme.keygen()
+    c = scheme.encrypt(pk, 1)
+    eval_res = scheme.eval_for_experiment("circuits/power100_right.circuit", pk, [c], sk)
+    res = scheme.dec_for_bootstrapping(sk, eval_res)
+    print("Result was", res)
+    assert res == 1
 
 
 

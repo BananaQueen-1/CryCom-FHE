@@ -11,6 +11,18 @@ from gate import Gate, Mul, Add, Input
 from key import SecretKey, PublicKey
 from setup import GSWSetup
 
+def compute_error(c, v, q, mu):
+    c = np.asarray(c, dtype=object)
+    v = np.asarray(v, dtype=object).reshape(-1)
+    q = int(q)
+    mu = int(mu)
+
+    error = (c @ v - mu * v) % q
+    error = (error + q // 2) % q - q // 2
+
+    return max(abs(e) for e in error)
+
+
 
 class FHEScheme(ABC):
     @abstractmethod
@@ -123,21 +135,61 @@ class BootstrappedGSW(FHEScheme):
     @override
     def eval(self, circuit_path, pk, inputs, sk):
         #TODO for now we give the secret key to use instead of the decryption circuitz
-        gates = parse_circuit(circuit_path, inputs, self.base.he, self.base.setup.q)
+        gates = parse_circuit(circuit_path, inputs)
         state = {}
         for i, gate in enumerate(gates):
-            print(f"Evaluating gate {i} out of {len(gates)}")
-            state = gate.apply(state, self.base.he)
-            state_dec = {}
-            decryption_circuit, res = self._decryptcButForBits(pk, sk, state[len(state)])
-            for j, gated in enumerate(decryption_circuit):
-                state_dec = gated.apply(state_dec, self.base.he)
-            print("Result from the decryption circuit:", self.dec_for_bootstrapping(sk, state_dec[res]))
+            if isinstance(gate, Input):
+                state = gate.apply(state)
+            if not isinstance(gate, Input):
+                print(f"Evaluating gate {i} out of {len(gates)}")
+                state = gate.apply(state, self.base.he)
+                state_dec = {}
+                decryption_circuit, res = self._decryptcButForBits(pk, sk, state[len(state)])
+                for j, gated in enumerate(decryption_circuit):
+                    state_dec = gated.apply(state_dec, self.base.he)
+                expected_dec = self.decrypt(sk, state[len(state)])
+                actual_dec = self.decrypt(sk, state_dec[res])
+                #print("Expected result: ", expected_dec)
+                #print("Result from the decryption circuit:", actual_dec)
+                assert expected_dec == actual_dec
+                assert expected_dec == 1
+                state[len(state)] = state_dec[res]
+        return state[len(state)]
+
+    def eval_for_experiment(self, circuit_path, pk, inputs, sk):
+        gates = parse_circuit(circuit_path, inputs)
+        state = {}
+        for i, gate in enumerate(gates):
+            if isinstance(gate, Input):
+                state = gate.apply(state)
+            if not isinstance(gate, Input):
+                print(f"Evaluating gate {i} out of {len(gates)}")
+                #First compute all the values on the circuit.
+                state_test = gate.apply(state, self.base.he)
+                state_dec_test = {}
+                decryption_circuit_test, res_test = self._decryptcButForBitsButWithoutEncryptions(pk, sk, state[len(state)])
+                for j, gated in enumerate(decryption_circuit_test):
+                    state_dec_test = gated.apply(state_dec_test)
+
+                state = gate.apply(state, self.base.he)
+                state_dec = {}
+                decryption_circuit, res = self._decryptcButForBits(pk, sk, state[len(state)])
+                for j, gated in enumerate(decryption_circuit):
+
+                    state_dec = gated.apply(state_dec, self.base.he, sk, self.base.setup.q, state_dec_test[j])
+                expected_dec = self.decrypt(sk, state[len(state)])
+                actual_dec = self.decrypt(sk, state_dec[res])
+
+                print("Error after refreshing: ", compute_error(state_dec[res], sk.v, self.base.setup.q, state_dec_test[res_test]))
+
+                assert expected_dec == actual_dec
+                assert expected_dec == 1
+                state[len(state)] = state_dec[res]
         return state[len(state)]
 
     def eval_old(self, circuit_path, pk, inputs, sk):
         #TODO for now we give the secret key to use instead of the decryption circuitz
-        gates = parse_circuit(circuit_path, inputs, self.base.he, self.base.setup.q)
+        gates = parse_circuit(circuit_path, inputs)
         state = {}
         for i, gate in enumerate(gates):
             print(f"Evaluating gate {i} out of {len(gates)}")
@@ -178,24 +230,22 @@ class BootstrappedGSW(FHEScheme):
         u = [] #Let u be the indexes where you can find (add1 xor add2 xor add3)
         v = [self.null_reference] #Let v be the indexes where you can find
         for i in range(n):
-            ref = start_index + 2*i
-            ref, new_ref = self._add(add1[i], add2[i], gates, ref)
+            #add2 corresponds to v of the previous level, which carry more noise, so put it on the left
+            ref, new_ref = self._add(add2[i], add1[i], gates, start_index)
             ref, new_ref = self._add(ref, add3[i], gates, new_ref)
             u.append(ref)
+            start_index = new_ref
         #Here we are occupying 2n gate indexes, and u is accounted for, now we just need to compute v.
-        new_start = 2*n+start_index
         #Now we work on the majority computation Maj(x_i, y_i, z_i) = (x_i and y_i) or (x_i and z_i) or (y_i and z_i)
         for i in range(n-1):
-            ref = new_start + i*4
-
-            ref1, new_ref = self._mult(add1[i], add2[i], gates, ref)
-            ref2, new_ref = self._add(add1[i], add2[i], gates, new_ref)
+            ref1, new_ref = self._mult(add2[i], add1[i], gates, start_index)
+            ref2, new_ref = self._add(add2[i], add1[i], gates, new_ref)
             ref3, new_ref = self._mult(ref2, add3[i], gates, new_ref)
             ref4, new_ref = self._add(ref3, ref1, gates, new_ref)
+            start_index = new_ref
             v.append(ref4)
-        end_index = new_start + 4*(n - 1)
         #We won't account for the last v here, since it is assumed to overflow the range which is relevant for decryption.
-        return u, v, end_index
+        return u, v, start_index
 
     def _add(self, a, b, gates, idx):
         if a == self.null_reference: return b, idx  # x xor 0 = x
@@ -228,8 +278,8 @@ class BootstrappedGSW(FHEScheme):
             new_index = start_index + 4*i - 4
             #Look at the values for the previous bit to see if they carry over.
             j = i - 1
-            gates.append(Mul(new_index, [u[j], v[j]])) # g_j
-            gates.append(Add(new_index + 1, [u[j], v[j]])) # p_j
+            gates.append(Mul(new_index, [v[j], u[j]])) # g_j
+            gates.append(Add(new_index + 1, [v[j], u[j]])) # p_j
             p.append(new_index+1)
             gates.append(Mul(new_index + 2, [carry[j], new_index + 1])) #c_j \land p_j
             gates.append(Add(new_index + 3, [new_index + 2, new_index])) # (c_j \land p_j) \oplus g_j
@@ -333,24 +383,77 @@ class BootstrappedGSW(FHEScheme):
         t_enc = self._create_evaluation_key(t, pk)
 
         s = np.array([np.asarray(s_i).item() for s_i in sk.s.reshape(-1)], dtype=np.uint64)
-        print("Expected result: ", np.round(np.inner(r_before_bitdecomp, s)) % 2)
         s = self.base.he.BitDecomp(s)
         s = np.asarray(s).reshape(-1, ell).tolist()
         N = self.base.setup.N
         gates: list[Gate] = []
         start_index = 1
         t_refs = []
+        gates.append(Input(self.null_reference, np.zeros((N, N), dtype=np.uint64)))
         for i in range(n):
             gates.append(Input(start_index, t_enc[i]))
             t_refs.append(start_index)
             start_index = start_index + 1
-        gates.append(Input(self.null_reference, np.zeros((N, N), dtype=np.uint64)))
-        start_index += 1
 
         r0_indexes = []
         for i in range(len(r_0)):
             #This is not optimal to encrypt these values, should probably be optimised later.
             gates.append(Input(start_index,  r_0[i]*np.eye(N, dtype=np.uint64)))
+            r0_indexes.append(start_index)
+            start_index += 1
+
+        partial_products = []
+        partial_products.append(r0_indexes)
+        for i in range(1, n + 1):
+            rtc = self.mult_bits_constant(r[i], t_refs[i-1])
+            partial_products.append(rtc)
+
+        res, end_index = self.make_additive_circuit(partial_products, gates, start_index)
+        start_index = end_index
+        u, v = res[0], res[1]
+
+        p, c, end_index = self.carry_look_ahead_add(u, v, start_index, gates)
+        start_index = end_index
+
+        res, end_index = self.round_bits(p,c,gates, start_index)
+
+        print("Size of gates:", np.size(gates))
+        return gates, res
+
+    def _decryptcButForBitsButWithoutEncryptions(self, pk, sk: SecretKey, c):
+        """Creates the decryption circuit with the given evaluation key and ciphertext hardcoded"""
+        ell, G, q, n = self.base.setup.ell, self.base.G, self.base.setup.q, self.base.setup.n
+        i = ell - 1
+        c_i = c[i, :]
+        u_i = c_i @ G % q
+        qhat = 2 / q
+        r_first = qhat * u_i
+        r_0 = [self.BitDecompositionOverR(r_i) for r_i in r_first][0]
+        r_before_bitdecomp = (-(qhat * u_i)) % 2
+        r = [self.BitDecompositionOverR(r_i) for r_i in r_before_bitdecomp]
+        r[0] = r_0
+        r = [bits[-6:] for bits in r]
+        r_0 = r[0]
+        #We want to change this, such that now we just use this t, t is now bits, which should make it a lot more simple.
+        t = [(-int(s_i)) % q for s_i in sk.s.reshape(-1)[1:]]
+
+        s = np.array([np.asarray(s_i).item() for s_i in sk.s.reshape(-1)], dtype=np.uint64)
+        s = self.base.he.BitDecomp(s)
+        s = np.asarray(s).reshape(-1, ell).tolist()
+        N = self.base.setup.N
+        gates: list[Gate] = []
+        start_index = 1
+        t_refs = []
+        gates.append(Input(self.null_reference, 0))
+        for i in range(n):
+            gates.append(Input(start_index, t[i]))
+            t_refs.append(start_index)
+            start_index = start_index + 1
+
+        r0_indexes = []
+        for i in range(len(r_0)):
+            #This is not optimal to encrypt these values, should probably be optimised later.
+            gates.append(Input(start_index,  r_0[i]))
             r0_indexes.append(start_index)
             start_index += 1
 
