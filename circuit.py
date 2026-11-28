@@ -20,10 +20,10 @@ def parse_line(line: str) -> tuple[str, list[int]]:
 
 def create_gate(name: str, gate_number: int, args: list[int], inputs, protocol, v, q) -> Gate:
     match name:
-        case 'Input': return Input(gate_number, inputs[gate_number-1], protocol)
-        case 'Add': return Add(gate_number, args, protocol)
-        case 'Mul': return Mul(gate_number, args, protocol, v, q)
-        case 'MulC': return MulC(gate_number, args, protocol)
+        case 'Input': return Input(gate_number, inputs[gate_number-1])
+        case 'Add': return Add(gate_number, args)
+        case 'Mul': return Mul(gate_number, args, v, q)
+        case 'MulC': return MulC(gate_number, args)
         case _: raise ValueError(f"Unknown gate: {name} at gate number: {gate_number}")
 
 def resolve(name: str, default_dir: Path) -> Path:
