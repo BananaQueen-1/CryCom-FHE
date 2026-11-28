@@ -34,15 +34,16 @@ if __name__ == '__main__':
             assert result == truth_table[i][j]
     print("Hurrai")
     """
+    setup = InsecureSetup(24, 1, n=4,ell=48)
+    scheme = BootstrappedGSW(LeveledGSW(setup))
     for i in range(1):
-        setup = InsecureSetup(24, 1)
-        scheme = BootstrappedGSW(LeveledGSW(setup))
+
         sk, pk = scheme.keygen()
-        c = scheme.encrypt(pk, 0)
+        c = scheme.encrypt(pk, 1)
         eval_res = scheme.eval("circuits/power10.circuit", pk, [c], sk)
         res = scheme.dec_for_bootstrapping(sk, eval_res)
         print("Result was", res)
-        assert res == 0
+        assert res == 1
 
 
 

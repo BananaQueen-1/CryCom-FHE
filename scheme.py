@@ -69,7 +69,7 @@ class LeveledGSW(FHEScheme):
         gates = parse_circuit(circuit_path, inputs, self.he, self.setup.q)
         state = {}
         for i, gate in enumerate(gates):
-            state = gate.apply(state)
+            state = gate.apply(state, self.base.he)
         return state[len(state)]
 
     def _secret_keygen(self):
@@ -127,7 +127,7 @@ class BootstrappedGSW(FHEScheme):
         state = {}
         for i, gate in enumerate(gates):
             print(f"Evaluating gate {i} out of {len(gates)}")
-            state = gate.apply(state)
+            state = gate.apply(state, self.base.he)
             state_dec = {}
             decryption_circuit, res = self._decryptcButForBits(pk, sk, state[len(state)])
             for j, gated in enumerate(decryption_circuit):
@@ -224,7 +224,7 @@ class BootstrappedGSW(FHEScheme):
         #This is a ripple carry, since it is easier to implement.
         carry = [self.null_reference]
         p = []
-        for i in range(1, self.base.setup.ell):
+        for i in range(1,len(u)):
             new_index = start_index + 4*i - 4
             #Look at the values for the previous bit to see if they carry over.
             j = i - 1
@@ -234,7 +234,7 @@ class BootstrappedGSW(FHEScheme):
             gates.append(Mul(new_index + 2, [carry[j], new_index + 1])) #c_j \land p_j
             gates.append(Add(new_index + 3, [new_index + 2, new_index])) # (c_j \land p_j) \oplus g_j
             carry.append(new_index + 3)
-        end_index = start_index + 4*(self.base.setup.ell - 1)
+        end_index = start_index + 4*(len(u) - 1)
         gates.append(Add(end_index, [u[-1], v[-1]]))  # p_{ell-1}
         p.append(end_index)
         end_index += 1
@@ -326,6 +326,8 @@ class BootstrappedGSW(FHEScheme):
         r_before_bitdecomp = (-(qhat * u_i)) % 2
         r = [self.BitDecompositionOverR(r_i) for r_i in r_before_bitdecomp]
         r[0] = r_0
+        r = [bits[-6:] for bits in r]
+        r_0 = r[0]
         #We want to change this, such that now we just use this t, t is now bits, which should make it a lot more simple.
         t = [(-int(s_i)) % q for s_i in sk.s.reshape(-1)[1:]]
         t_enc = self._create_evaluation_key(t, pk)
@@ -334,7 +336,7 @@ class BootstrappedGSW(FHEScheme):
         print("Expected result: ", np.round(np.inner(r_before_bitdecomp, s)) % 2)
         s = self.base.he.BitDecomp(s)
         s = np.asarray(s).reshape(-1, ell).tolist()
-
+        N = self.base.setup.N
         gates: list[Gate] = []
         start_index = 1
         t_refs = []
@@ -342,13 +344,13 @@ class BootstrappedGSW(FHEScheme):
             gates.append(Input(start_index, t_enc[i]))
             t_refs.append(start_index)
             start_index = start_index + 1
-        gates.append(Input(self.null_reference, self.encrypt(pk,0)))
+        gates.append(Input(self.null_reference, np.zeros((N, N), dtype=np.uint64)))
         start_index += 1
 
         r0_indexes = []
-        for i in range(ell):
+        for i in range(len(r_0)):
             #This is not optimal to encrypt these values, should probably be optimised later.
-            gates.append(Input(start_index, self.encrypt(pk, r_0[i])))
+            gates.append(Input(start_index,  r_0[i]*np.eye(N, dtype=np.uint64)))
             r0_indexes.append(start_index)
             start_index += 1
 
