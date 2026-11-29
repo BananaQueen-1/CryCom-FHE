@@ -121,5 +121,5 @@ class error_analysis:
 
 
 if __name__ == '__main__':
-    er = error_analysis(24,1, CIRCUIT_DIR / "BalancedMultiplication.circuit")
+    er = error_analysis(24,1, CIRCUIT_DIR / "balanced_multiplication.circuit")
     print(er.dec_gsw(er.eval_circuit()))

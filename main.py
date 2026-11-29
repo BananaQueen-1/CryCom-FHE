@@ -1,12 +1,13 @@
 import argparse
 
-from circuit.circuit import CIRCUIT_DIR, existing, parse_circuit, parse_line
+from circuit.circuit import CIRCUIT_DIR, PROJECT_ROOT, existing, parse_circuit, parse_line, resolve
 from parties.Alice import Alice
 from parties.Bob import Bob
 from scheme.scheme import LeveledGSW, BootstrappedGSW, ExperimentalLeveledGSW, ExperimentalBootstrappedGSW
 from scheme.setup import LeveledInsecureSetup, BootstrappedInsecureSetup
 
 SCHEMES = ["leveled", "bootstrapped", "experimental"]
+PLOT_DIR = PROJECT_ROOT / "plots"
 
 
 def make_schemes(name):
@@ -41,7 +42,8 @@ def parse_args():
     parser.add_argument("--scheme", choices=SCHEMES, default="leveled",
                         help="leveled GSW, bootstrapped GSW, or both with noise tracking (default: leveled)")
     parser.add_argument("--plot", nargs="?", const="", default=None, metavar="FILE",
-                        help="experimental only: plot the noise per gate, shown in a window, or saved to FILE if given")
+                        help="experimental only: plot the noise per gate, shown in a window, or saved to FILE if given "
+                             f"(a bare file name is saved in {PLOT_DIR})")
     args = parser.parse_args()
 
     if args.plot is not None and args.scheme != "experimental":
@@ -71,6 +73,10 @@ def plot_noise(leveled_records, records, q, file, circuit_name):
         # No GUI toolkit (e.g. Tk or Qt) is installed, so a window cannot be shown: save the plot instead
         file = f"noise_{circuit_name}.png"
         print("No GUI backend for matplotlib available, so the plot is saved instead of shown")
+    if file:
+        # A bare file name goes into the plot directory, a path is used as given
+        file = resolve(file, PLOT_DIR)
+        file.parent.mkdir(parents=True, exist_ok=True)
 
     gates = [r["gate"] for r in records]
     fig, (ax, ax_dec) = plt.subplots(2, 1, figsize=(10, 9))
@@ -82,7 +88,7 @@ def plot_noise(leveled_records, records, q, file, circuit_name):
             label="bootstrapped, before bootstrapping")
     ax.plot(gates, [max(r["after bootstrapping error"], 1) for r in records], marker="o",
             label="bootstrapped, after bootstrapping")
-    ax.axhline(q / 8, color="red", label="decryption limit q/8")
+    ax.axhline(q / 4, color="red", label="decryption limit q/4")
     ax.set_yscale("log", base=2)
     ax.set_xlabel("gate")
     ax.set_ylabel("noise")
@@ -100,7 +106,7 @@ def plot_noise(leveled_records, records, q, file, circuit_name):
     wires = sorted(noise_per_wire)
     ax_dec.plot(wires, [sum(noise_per_wire[w]) / len(noise_per_wire[w]) for w in wires], marker=".",
                 label="average noise over all bootstraps")
-    ax_dec.axhline(q / 8, color="red", label="decryption limit q/8")
+    ax_dec.axhline(q / 4, color="red", label="decryption limit q/4")
     ax_dec.set_yscale("log", base=2)
     ax_dec.set_xlabel("wire in the decryption circuit (evaluation order)")
     ax_dec.set_ylabel("noise")

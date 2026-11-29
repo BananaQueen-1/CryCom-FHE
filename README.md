@@ -1,0 +1,132 @@
+# GSW Fully Homomorphic Encryption with Bootstrapping
+
+A Python and NumPy implementation of the GSW homomorphic encryption scheme, in a leveled version and a
+bootstrapped version, used between two parties. Alice generates the keys and encrypts her inputs. Bob encrypts his
+inputs under Alice's public key and evaluates a circuit on the ciphertexts. Alice then decrypts the result.
+
+The parameters are toy parameters chosen so that the code runs in seconds. **They are not secure.**
+
+## Getting started
+
+The project uses [uv](https://docs.astral.sh/uv/) and requires Python ≥ 3.12.
+
+```
+uv sync                      # create the virtual environment and install the dependencies
+uv run python main.py -h     # show all options
+```
+
+Run every command from the project root. The packages (`circuit`, `scheme`, `parties`) are imported relative
+to it.
+
+## Usage
+
+```
+uv run python main.py CIRCUIT [--alice BIT ...] [--bob BIT ...] [--scheme {leveled,bootstrapped,experimental}] [--plot [FILE]]
+```
+
+| Argument | Meaning |
+|---|---|
+| `CIRCUIT` | A circuit file, given either as a path or as a file name in `test/circuits/`. |
+| `--alice` | Alice's input bits. They are the first inputs of the circuit. |
+| `--bob` | Bob's input bits. They come after Alice's inputs. |
+| `--scheme` | `leveled` (the default), `bootstrapped` (a refresh after every `Add` and `Mul` gate), or `experimental` (runs both, measuring the noise of every ciphertext). |
+| `--plot` | Only with `experimental`. Plots the noise per gate for both schemes, and the average noise inside the decryption circuit. Without `FILE` the plot opens in a window; with `FILE` it is saved there. A bare file name is saved in `plots/`, which git ignores. If matplotlib cannot open a window, the plot is saved as `plots/noise_<circuit>.png`. |
+
+The circuit is also evaluated on the plaintext bits, and each encrypted result is printed next to that evaluation.
+
+Examples:
+
+```
+# Blood type compatibility, leveled GSW
+uv run python main.py bloodtype.circuit --alice 1 0 1 --bob 0 1 0
+
+# x^10 with bootstrapping
+uv run python main.py power10_left.circuit --alice 1 --scheme bootstrapped
+
+# Noise of leveled against bootstrapped evaluation of x^10, saved as a plot
+uv run python main.py power10_right.circuit --bob 1 --scheme experimental --plot noise.png
+```
+
+## Tests
+
+```
+uv run pytest
+```
+
+`test/bloodtype_test.py` evaluates the blood type circuit under leveled GSW for all 64 combinations of inputs and
+compares each result with the truth table.
+
+## Project structure
+
+```
+main.py                         command line interface: runs Alice and Bob on a circuit and optionally plots the noise
+parties/
+    Alice.py                    generates the keys, encrypts her inputs, decrypts the result
+    Bob.py                      encrypts his inputs under Alice's public key and evaluates the circuit
+scheme/
+    scheme.py                   LeveledGSW and BootstrappedGSW, and the noise tracking variants
+                                ExperimentalLeveledGSW and ExperimentalBootstrappedGSW
+    gadget.py                   gadget matrix, BitDecomp, BitDecomp⁻¹, Powersof2 and Flatten
+    key.py                      SecretKey and PublicKey (the public key also holds the evaluation key)
+    setup.py                    parameter sets (see below)
+circuit/
+    circuit.py                  parser for the circuit files
+    gate.py                     the gates; each gate can be evaluated on plaintexts and on ciphertexts
+test/
+    bloodtype_test.py           pytest tests
+    generate_power_circuit.py   generates circuits that compute x^n
+    circuits/                   circuit files
+```
+
+The bootstrapping is implemented in `BootstrappedGSW` in `scheme/scheme.py`. `_bootstrap` builds the decryption
+circuit for a ciphertext with `_decryptc` and evaluates it. The parts of the decryption circuit correspond to
+these methods:
+
+| Step | Method |
+|---|---|
+| The values rᵢ from the ciphertext, in fixed-point bits | `_compute_r`, `_r_bit_decomp` |
+| Input gates for the evaluation key and the constants | `_create_input_gates` |
+| The products rᵢ·tᵢ | `_mult_bit_vectors`, `mult_bits_constant` |
+| The 3-to-2 adder tree | `create_addition_circuit`, `three_two_addition` |
+| The ripple-carry adder | `_ripple_carry_add` |
+| Rounding mod 2 | `_round_bits` |
+
+## Parameters
+
+The parameter sets are in `scheme/setup.py`, with q = 2^ℓ, N = (n+1)ℓ and m = 1 + 2n(ℓ+2):
+
+| Setup | Used by | n | ℓ |
+|---|---|---|---|
+| `LeveledInsecureSetup` | `--scheme leveled` | 8 | 40 |
+| `BootstrappedInsecureSetup` | `--scheme bootstrapped` and `--scheme experimental` (both schemes) | 4 | 48 |
+
+## Circuits
+
+A circuit is a text file in `test/circuits/` with one gate per line. The gate on line *k* is gate number *k*. A gate
+refers to its inputs by their gate numbers, and the output of the circuit is the last gate.
+
+| Gate | Meaning |
+|---|---|
+| `Input` | The next input, with Alice's inputs first and then Bob's |
+| `Add a b` | a ⊕ b |
+| `Mul a b` | a ∧ b |
+| `Not a` | ¬a |
+
+Included circuits:
+
+| Circuit | Inputs | Computes |
+|---|---|---|
+| `bloodtype.circuit` | Alice 3, Bob 3 | Blood type compatibility: ∏ᵢ (xᵢ ∨ ¬yᵢ), where Alice is the recipient and Bob the donor |
+| `simple_multiplication.circuit` | 2 | x · y |
+| `power{n}_left.circuit` | 1 | xⁿ as ((x·x)·x)·… |
+| `power{n}_right.circuit` | 1 | xⁿ as x·(x·(x·…)) |
+| `left_associative_multiplication.circuit`, `right_associative_multiplication.circuit`, `balanced_multiplication.circuit` | 8 | The product of 8 inputs, with different association orders |
+
+New power circuits can be generated with:
+
+```
+uv run python -m test.generate_power_circuit 20                 # power20_left.circuit and power20_right.circuit
+uv run python -m test.generate_power_circuit 20 --assoc right   # only power20_right.circuit
+```
+
+An existing circuit file is never overwritten.

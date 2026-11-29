@@ -56,7 +56,7 @@ class error_analysis:
 
 if __name__ == '__main__':
 
-    er = error_analysis(24,1, CIRCUIT_DIR / "LeftAssociativeMultiplication.circuit")
+    er = error_analysis(24,1, CIRCUIT_DIR / "left_associative_multiplication.circuit")
     # we test all three orders several times, and then we check how do they look wrt each other on average
 
     #we run a loop tracking the files in the dir, then we take  a loop for running the analysis on each of

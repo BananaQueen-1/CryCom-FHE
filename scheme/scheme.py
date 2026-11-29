@@ -164,7 +164,7 @@ class BootstrappedGSW(FHEScheme):
         state = {}
         for gate in tqdm(gates, desc="Evaluating circuit", unit="gate"):
             state = gate.apply(state, self.base.gadget)
-            if not isinstance(gate, Input) or isinstance(gate, Not):
+            if not isinstance(gate, (Input, Not)):
                 # Input and not gates do not need to be bootstrapped
                 state[len(state)] = self._bootstrap(pk.ek, state[len(state)])
         return state[len(state)]
@@ -398,7 +398,7 @@ class ExperimentalBootstrappedGSW(BootstrappedGSW):
         for gate, plain_gate in tqdm(zip(gates, plain_gates), total=len(gates), desc="Evaluating circuit", unit="gate"):
             state = gate.apply(state, self.base.gadget)
             plain = plain_gate.apply(plain)
-            if isinstance(gate, Input):
+            if isinstance(gate, (Input, Not)):
                 # Input gates do not need to be bootstrapped
                 continue
             g = gate.gate_number
