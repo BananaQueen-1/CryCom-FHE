@@ -7,7 +7,6 @@ PROJECT_ROOT = Path(__file__).parent
 CIRCUIT_DIR = PROJECT_ROOT / "circuits"
 
 def parse_circuit(filepath: Path, input_values) -> list[Gate]:
-    # TODO here v is given to Bob, should probably not be in the final version. It seems it is only used to print error.
     with open(filepath, 'r', encoding='utf-8') as file:
         circuit: list[tuple[str, list[int]]] = [parse_line(line) for line in file.read().splitlines()]
         return [create_gate(name, i, args, input_values) for i, (name, args) in enumerate(circuit, start=1)]

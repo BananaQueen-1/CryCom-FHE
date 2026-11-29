@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import override
 
 import numpy as np
+from tqdm import tqdm
 
 from HomomorphicOperations import HomomorphicOperations
 from circuit import parse_circuit
@@ -22,8 +23,6 @@ def compute_error(c, v, q, mu):
 
     return max(abs(e) for e in error)
 
-
-
 class FHEScheme(ABC):
     @abstractmethod
     def keygen(self):
@@ -38,7 +37,7 @@ class FHEScheme(ABC):
         """Decryption algorithm"""
 
     @abstractmethod
-    def eval(self, circuit_path: Path, pk: PublicKey, inputs, sk: SecretKey):
+    def eval(self, circuit_path: Path, pk: PublicKey, inputs):
         """Evaluation algorithm"""
 
 class LeveledGSW(FHEScheme):
@@ -74,14 +73,14 @@ class LeveledGSW(FHEScheme):
         i = ell - 1 # Can do this because we always choose q to be a perfect square
         c_i = c[i, :]
         x_i = np.inner(c_i, sk.v.reshape(-1)).item() % q
-        return round(x_i / sk.v[i, 0].item())
+        return round(x_i / sk.v[i, 0].item()) % 2
 
     @override
-    def eval(self, circuit_path, pk, inputs, sk):
+    def eval(self, circuit_path, pk, inputs):
         gates = parse_circuit(circuit_path, inputs)
         state = {}
-        for i, gate in enumerate(gates):
-            state = gate.apply(state, self.base.he)
+        for gate in tqdm(gates, desc="Evaluating circuit", unit="gate"):
+            state = gate.apply(state, self.he)
         return state[len(state)]
 
     def _secret_keygen(self):
@@ -133,39 +132,35 @@ class BootstrappedGSW(FHEScheme):
         return self.base.decrypt(sk, c)
 
     @override
-    def eval(self, circuit_path, pk, inputs, sk):
+    def eval(self, circuit_path, pk, inputs):
         gates = parse_circuit(circuit_path, inputs)
         state = {}
-        for i, gate in enumerate(gates):
+        for gate in tqdm(gates, desc="Evaluating circuit", unit="gate"):
             state = gate.apply(state, self.base.he)
             if not isinstance(gate, Input):
                 # Input gates do not need to be bootstrapped
-                state[len(state)] = self._bootstrap(pk.ek, sk, state[len(state)])
+                state[len(state)] = self._bootstrap(pk.ek, state[len(state)])
         return state[len(state)]
 
-    def _bootstrap(self, ek, sk: SecretKey, val):
+    def _bootstrap(self, ek, val):
         decryption_circuit, res = self._decryptc(ek, val)
         decryption_state = {}
         for j, gated in enumerate(decryption_circuit):
             decryption_state = gated.apply(decryption_state, self.base.he)
-        expected_dec = self.decrypt(sk, val)
-        actual_dec = self.decrypt(sk, decryption_state[res])
-        assert expected_dec == actual_dec
-        assert expected_dec == 1
         return decryption_state[res]
 
-    def _decryptc(self, ek, c) -> tuple[list[Gate], int]:
-        """Creates the decryption circuit with the given evaluation key and ciphertext hardcoded"""
-        ell, G, q, n, N = self.base.setup.ell, self.base.G, self.base.setup.q, self.base.setup.n, self.base.setup.N
+    def _decryptc(self, ek, c, plaintext=False) -> tuple[list[Gate], int]:
+        """
+        Creates the decryption circuit with the given evaluation key and ciphertext hardcoded.
+        With plaintext=True, ek must be the bits of t, and the circuit computes on plain integers instead.
+        """
         gates: list[Gate] = []
         idx = 1
 
         r0, r = self._compute_r(c)
-        r0_refs, t_refs, idx = self._create_input_gates(r0, ek, gates, idx)
+        r0_refs, t_refs, idx = self._create_input_gates(r0, ek, gates, idx, plaintext)
         p, c, idx = self._create_inner_product_gates(r, r0_refs, t_refs, gates, idx)
         res = self._round_bits(p, c, gates, idx)
-
-        print("Size of gates:", np.size(gates))
         return gates, res
 
     def _compute_r(self, c):
@@ -180,13 +175,18 @@ class BootstrappedGSW(FHEScheme):
         r = [bits[-6:] for bits in r]
         return r[0], r
 
-    def _create_input_gates(self, r0, ek, gates, idx):
+    def _create_input_gates(self, r0, ek, gates, idx, plaintext=False):
         """
         Creates the input gates for the decryption circuit for t and r0.
+        With plaintext=True the constants stay plain integers instead of trivial encryptions,
+        so the same circuit can be evaluated without encryption.
         """
         n, N = self.base.setup.n, self.base.setup.N
+        # Known constants: plain integers, or trivial noiseless encryptions 0 and I_N
+        encode0 = (lambda: 0) if plaintext else (lambda: np.zeros((N, N), dtype=np.uint64))
+        encode1 = (lambda: 1) if plaintext else (lambda: np.eye(N, dtype=np.uint64))
         t_refs = []
-        gates.append(Input(self.null_reference, np.zeros((N, N), dtype=np.uint64)))
+        gates.append(Input(self.null_reference, encode0()))
         for i in range(n):
             gates.append(Input(idx, ek[i]))
             t_refs.append(idx)
@@ -195,7 +195,7 @@ class BootstrappedGSW(FHEScheme):
         r0_refs = []
         for i in range(len(r0)):
             # This is not optimal to encrypt these values, should probably be optimised later.
-            gates.append(Input(idx, r0[i] * np.eye(N, dtype=np.uint64)))
+            gates.append(Input(idx, encode1() if r0[i] == 1 else encode0()))
             r0_refs.append(idx)
             idx += 1
         return r0_refs, t_refs, idx
@@ -219,10 +219,10 @@ class BootstrappedGSW(FHEScheme):
         All values of t are bits, so it is just a single vector.
         """
         products = []
-        products.append(r0_refs)
         for i in range(1, self.base.setup.n + 1):
             rtc = self.mult_bits_constant(r[i], t_refs[i - 1])
             products.append(rtc)
+        products.append(r0_refs)
         return products
 
     def mult_bits_constant(self, r, tc):
@@ -351,132 +351,54 @@ class BootstrappedGSW(FHEScheme):
         return ek
 
 class ExperimentalBootstrappedGSW(BootstrappedGSW):
-    def __init__(self, base: LeveledGSW):
-        super().__init__(base)
+    """
+    Bootstrapped evaluation that also tracks noise. Every circuit is evaluated twice in lockstep,
+    once encrypted and once in plaintext with the same gates, so every wire has a known integer
+    message mu, and the noise of the ciphertext on that wire is |C v - mu v|.
+    """
 
     @override
-    def eval(self, circuit_path, pk, inputs, sk):
+    def eval(self, circuit_path, pk, inputs, sk=None, plain_inputs=None):
+        if plain_inputs is None:
+            plain_inputs = [self.decrypt(sk, c) for c in inputs]
+        q = self.base.setup.q
+        t_bits = [(-int(s_i)) % q for s_i in sk.s.reshape(-1)[1:]]
+
         gates = parse_circuit(circuit_path, inputs)
-        state = {}
-        before_res = 1
-        for i, gate in enumerate(gates):
+        plain_gates = parse_circuit(circuit_path, plain_inputs)
+        state, plain = {}, {}
+        self.records = []
+        for gate, plain_gate in tqdm(zip(gates, plain_gates), total=len(gates), desc="Evaluating circuit", unit="gate"):
+            state = gate.apply(state, self.base.he)
+            plain = plain_gate.apply(plain)
             if isinstance(gate, Input):
-                state = gate.apply(state)
-            if not isinstance(gate, Input):
-                print(f"Evaluating gate {i} out of {len(gates)}")
-                # First compute all the values on the circuit.
-                state = gate.apply(state, self.base.he)
-                state_dec_test = {}
-                decryption_circuit_test, res_test = self._decryptc(sk, state[len(state)])
-                for j, gated in enumerate(decryption_circuit_test):
-                    state_dec_test = gated.apply(state_dec_test)
+                # Input gates do not need to be bootstrapped
+                continue
+            g = gate.gate_number
+            before_bootstrap_error = self._noise(sk, state[g], plain[g])
 
-                print("q: ", self.base.setup.q)
-                print("Error before refreshing: ",
-                      compute_error(state[len(state)], sk.v, self.base.setup.q, before_res))
-                before_res = state_dec_test[res_test]
+            dec_gates, res = self._decryptc(pk.ek, state[g])
+            plain_dec_gates, _ = self._decryptc(t_bits, state[g], plaintext=True)
+            dec_state, plain_dec, decryption_noise = self._run_lockstep(dec_gates, plain_dec_gates, sk)
 
-                state_dec = {}
-                decryption_circuit, res = super()._decryptc(pk.ek, state[len(state)])
-                for j, gated in enumerate(decryption_circuit):
-                    state_dec = gated.apply(state_dec, self.base.he, sk, self.base.setup.q, state_dec_test[j])
-                expected_dec = self.decrypt(sk, state[len(state)])
-                actual_dec = self.decrypt(sk, state_dec[res])
+            assert plain_dec[res] % 2 == self.decrypt(sk, state[g]), "decryption circuit computed the wrong bit"
+            state[g], plain[g] = dec_state[res], plain_dec[res]
+            after_bootstrap_error = self._noise(sk, state[g], plain[g])
 
-                print("Error after refreshing: ",
-                      compute_error(state_dec[res], sk.v, self.base.setup.q, state_dec_test[res_test]))
-
-                assert expected_dec == actual_dec
-                assert expected_dec == 1
-                state[len(state)] = state_dec[res]
+            self.records.append({"gate": g, "before bootstrapping error": before_bootstrap_error,
+                                 "after bootstrapping error": after_bootstrap_error, "decryption noise": decryption_noise,
+                                 "size": len(dec_gates)})
         return state[len(state)]
 
-    def _decryptc(self, sk, c) -> tuple[list[Gate], int]:
-        """Creates the decryption circuit with the given evaluation key and ciphertext hardcoded"""
-        ell, G, q, n, N = self.base.setup.ell, self.base.G, self.base.setup.q, self.base.setup.n, self.base.setup.N
-        gates: list[Gate] = []
-        idx = 1
+    def _run_lockstep(self, gates, plain_gates, sk):
+        """Evaluates the encrypted and the plaintext version of the same circuit, measuring noise on every wire."""
+        state, plain, noise = {}, {}, []
+        for gate, plain_gate in zip(gates, plain_gates):
+            state = gate.apply(state, self.base.he)
+            plain = plain_gate.apply(plain)
+            g = gate.gate_number
+            noise.append(self._noise(sk, state[g], plain[g]))
+        return state, plain, noise
 
-        r0, r = self._compute_r(c)
-        r0_refs, t_refs, idx = self._create_input_gates(r0, sk, gates, idx)
-        p, c, idx = self._create_inner_product_gates(r, r0_refs, t_refs, gates, idx)
-        res = self._round_bits(p, c, gates, idx)
-
-        print("Size of gates:", np.size(gates))
-        return gates, res
-
-    def _create_input_gates(self, r0, sk, gates, idx):
-        """
-        Creates the input gates for the decryption circuit for t and r0.
-        """
-        n, N, q = self.base.setup.n, self.base.setup.N, self.base.setup.q
-        t = [(-int(s_i)) % q for s_i in sk.s.reshape(-1)[1:]]
-        t_refs = []
-        gates.append(Input(self.null_reference, 0))
-        for i in range(n):
-            gates.append(Input(idx, t[i]))
-            t_refs.append(idx)
-            idx += 1
-
-        r0_refs = []
-        for i in range(len(r0)):
-            # This is not optimal to encrypt these values, should probably be optimised later.
-            gates.append(Input(idx, r0[i]))
-            r0_refs.append(idx)
-            idx += 1
-        return r0_refs, t_refs, idx
-
-    def _decryptcButForBitsButWithoutEncryptions(self, pk, sk: SecretKey, c):
-        """Creates the decryption circuit with the given evaluation key and ciphertext hardcoded"""
-        ell, G, q, n = self.base.setup.ell, self.base.G, self.base.setup.q, self.base.setup.n
-        i = ell - 1
-        c_i = c[i, :]
-        u_i = c_i @ G % q
-        qhat = 2 / q
-        r_first = qhat * u_i
-        r_0 = [self._r_bit_decomp(r_i) for r_i in r_first][0]
-        r_before_bitdecomp = (-(qhat * u_i)) % 2
-        r = [self._r_bit_decomp(r_i) for r_i in r_before_bitdecomp]
-        r[0] = r_0
-        r = [bits[-6:] for bits in r]
-        r_0 = r[0]
-        #We want to change this, such that now we just use this t, t is now bits, which should make it a lot more simple.
-        t = [(-int(s_i)) % q for s_i in sk.s.reshape(-1)[1:]]
-
-        s = np.array([np.asarray(s_i).item() for s_i in sk.s.reshape(-1)], dtype=np.uint64)
-        s = self.base.he.BitDecomp(s)
-        s = np.asarray(s).reshape(-1, ell).tolist()
-        N = self.base.setup.N
-        gates: list[Gate] = []
-        start_index = 1
-        t_refs = []
-        gates.append(Input(self.null_reference, 0))
-        for i in range(n):
-            gates.append(Input(start_index, t[i]))
-            t_refs.append(start_index)
-            start_index = start_index + 1
-
-        r0_indexes = []
-        for i in range(len(r_0)):
-            #This is not optimal to encrypt these values, should probably be optimised later.
-            gates.append(Input(start_index,  r_0[i]))
-            r0_indexes.append(start_index)
-            start_index += 1
-
-        partial_products = []
-        partial_products.append(r0_indexes)
-        for i in range(1, n + 1):
-            rtc = self.mult_bits_constant(r[i], t_refs[i-1])
-            partial_products.append(rtc)
-
-        res, end_index = self.create_addition_circuit(partial_products, gates, start_index)
-        start_index = end_index
-        u, v = res[0], res[1]
-
-        p, c, end_index = self._ripple_carry_add(u, v, start_index, gates)
-        start_index = end_index
-
-        res, end_index = self._round_bits(p, c, gates, start_index)
-
-        print("Size of gates:", np.size(gates))
-        return gates, res
+    def _noise(self, sk, c, mu):
+        return compute_error(c, sk.v, self.base.setup.q, mu)
