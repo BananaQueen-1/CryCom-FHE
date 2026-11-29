@@ -4,13 +4,13 @@ from pathlib import Path
 from typing import override
 
 import numpy as np
+from circuit.gate import Gate, Mul, Add, Input, Not
 from tqdm import tqdm
 
-from HomomorphicOperations import HomomorphicOperations
-from circuit import parse_circuit
-from gate import Gate, Mul, Add, Input
-from key import SecretKey, PublicKey
-from setup import GSWSetup
+from scheme.gadget import Gadget
+from circuit.circuit import parse_circuit
+from scheme.key import SecretKey, PublicKey
+from scheme.setup import GSWSetup
 
 def compute_error(c, v, q, mu):
     c = np.asarray(c, dtype=object)
@@ -44,9 +44,9 @@ class LeveledGSW(FHEScheme):
 
     def __init__(self, setup: GSWSetup):
         self.setup = setup
-        self.he = HomomorphicOperations(setup.n, setup.N, setup.ell, setup.q)
-        self.g = self.he.gadget_vec()
-        self.G = self.he.gadget_matrix(setup.n + 1)
+        self.gadget = Gadget(setup.n, setup.N, setup.ell, setup.q)
+        self.g = self.gadget.gadget_vec()
+        self.G = self.gadget.gadget_matrix(setup.n + 1)
 
     @override
     def keygen(self):
@@ -61,10 +61,10 @@ class LeveledGSW(FHEScheme):
             [secrets.randbelow(2) for _ in range(m)]
             for _ in range(N)
         ], dtype=np.uint64)
-        mask = self.he.BitDecomp(R @ pk.A)
+        mask = self.gadget.BitDecomp(R @ pk.A)
         I_N = np.identity(N, dtype=np.uint64)
         M = msg * I_N + mask
-        c = self.he.Flatten(M)
+        c = self.gadget.Flatten(M)
         return c
 
     @override
@@ -80,7 +80,7 @@ class LeveledGSW(FHEScheme):
         gates = parse_circuit(circuit_path, inputs)
         state = {}
         for gate in tqdm(gates, desc="Evaluating circuit", unit="gate"):
-            state = gate.apply(state, self.he)
+            state = gate.apply(state, self.gadget)
         return state[len(state)]
 
     def _secret_keygen(self):
@@ -91,7 +91,7 @@ class LeveledGSW(FHEScheme):
 
         # sk = (1, -t) with -t in mod q representation
         sk = np.concatenate(([1], (q - t.reshape(-1)))).astype(np.uint64).reshape(n + 1, 1)
-        v = self.he.Powersof2(self.G, sk)
+        v = self.gadget.Powersof2(self.G, sk)
         return t, SecretKey(sk, v)
 
     def _public_keygen(self, t):
@@ -107,6 +107,33 @@ class LeveledGSW(FHEScheme):
         b = (B @ t + e) % q
         A = np.hstack((b, B))
         return PublicKey(A)
+
+class ExperimentalLeveledGSW(LeveledGSW):
+    """
+    Leveled evaluation that also tracks noise. Every gate is evaluated twice,
+    once encrypted and once in plaintext, so every wire has a known integer
+    message mu, and the noise of the ciphertext on that wire is |C v - mu v|.
+    """
+
+    @override
+    def eval(self, circuit_path, pk, inputs, sk=None, plain_inputs=None):
+        if plain_inputs is None:
+            plain_inputs = [self.decrypt(sk, c) for c in inputs]
+        gates = parse_circuit(circuit_path, inputs)
+        plain_gates = parse_circuit(circuit_path, plain_inputs)
+        state, plain = {}, {}
+        self.records = []
+        for gate, plain_gate in tqdm(zip(gates, plain_gates), total=len(gates), desc="Evaluating circuit", unit="gate"):
+            state = gate.apply(state, self.gadget)
+            plain = plain_gate.apply(plain)
+            g = gate.gate_number
+            error = self._noise(sk, state[g], plain[g])
+
+            self.records.append({"gate": g, "error": error})
+        return state[len(state)]
+
+    def _noise(self, sk, c, mu):
+        return compute_error(c, sk.v, self.setup.q, mu)
 
 class BootstrappedGSW(FHEScheme):
 
@@ -136,9 +163,9 @@ class BootstrappedGSW(FHEScheme):
         gates = parse_circuit(circuit_path, inputs)
         state = {}
         for gate in tqdm(gates, desc="Evaluating circuit", unit="gate"):
-            state = gate.apply(state, self.base.he)
-            if not isinstance(gate, Input):
-                # Input gates do not need to be bootstrapped
+            state = gate.apply(state, self.base.gadget)
+            if not isinstance(gate, Input) or isinstance(gate, Not):
+                # Input and not gates do not need to be bootstrapped
                 state[len(state)] = self._bootstrap(pk.ek, state[len(state)])
         return state[len(state)]
 
@@ -146,7 +173,7 @@ class BootstrappedGSW(FHEScheme):
         decryption_circuit, res = self._decryptc(ek, val)
         decryption_state = {}
         for j, gated in enumerate(decryption_circuit):
-            decryption_state = gated.apply(decryption_state, self.base.he)
+            decryption_state = gated.apply(decryption_state, self.base.gadget)
         return decryption_state[res]
 
     def _decryptc(self, ek, c, plaintext=False) -> tuple[list[Gate], int]:
@@ -352,8 +379,8 @@ class BootstrappedGSW(FHEScheme):
 
 class ExperimentalBootstrappedGSW(BootstrappedGSW):
     """
-    Bootstrapped evaluation that also tracks noise. Every circuit is evaluated twice in lockstep,
-    once encrypted and once in plaintext with the same gates, so every wire has a known integer
+    Bootstrapped evaluation that also tracks noise. Every gate is evaluated twice in lockstep,
+    once encrypted and once in plaintext, so every wire has a known integer
     message mu, and the noise of the ciphertext on that wire is |C v - mu v|.
     """
 
@@ -369,7 +396,7 @@ class ExperimentalBootstrappedGSW(BootstrappedGSW):
         state, plain = {}, {}
         self.records = []
         for gate, plain_gate in tqdm(zip(gates, plain_gates), total=len(gates), desc="Evaluating circuit", unit="gate"):
-            state = gate.apply(state, self.base.he)
+            state = gate.apply(state, self.base.gadget)
             plain = plain_gate.apply(plain)
             if isinstance(gate, Input):
                 # Input gates do not need to be bootstrapped
@@ -394,7 +421,7 @@ class ExperimentalBootstrappedGSW(BootstrappedGSW):
         """Evaluates the encrypted and the plaintext version of the same circuit, measuring noise on every wire."""
         state, plain, noise = {}, {}, []
         for gate, plain_gate in zip(gates, plain_gates):
-            state = gate.apply(state, self.base.he)
+            state = gate.apply(state, self.base.gadget)
             plain = plain_gate.apply(plain)
             g = gate.gate_number
             noise.append(self._noise(sk, state[g], plain[g]))

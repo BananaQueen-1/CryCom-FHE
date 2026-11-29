@@ -1,6 +1,6 @@
 import numpy as np
 
-class HomomorphicOperations:
+class Gadget:
     def __init__(self, n, N, ell, q):
         self.n = n
         self.N = N
@@ -38,13 +38,3 @@ class HomomorphicOperations:
         bitDecompInv = self.BitDecompInv(self.gadget_matrix(self.n + 1), vec)
         result = self.BitDecomp(bitDecompInv)
         return result
-
-    def Mul(self, c1, c2):
-        return self.Flatten(c1 @ c2)
-
-    def MulC(self, con, c):
-        I_N = np.identity(self.N, dtype=np.uint64)
-        return self.Flatten((con @ I_N) @ c)
-
-    def Add(self, c1, c2):
-        return self.Flatten(c1 + c2)

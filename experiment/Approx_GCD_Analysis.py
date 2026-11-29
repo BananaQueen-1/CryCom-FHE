@@ -1,8 +1,8 @@
 import os
 import numpy as np
-from circuit import parse_circuit
-from Approx_GCD import  keygen, encrypt, decrypt, multiply_ciphers, add_ciphers
-from GSW_Analysis import number_of_trials, make_file
+from circuit.circuit import parse_circuit, CIRCUIT_DIR
+from experiment.Approx_GCD import  keygen, encrypt, decrypt, multiply_ciphers, add_ciphers
+from experiment.GSW_Analysis import number_of_trials, make_file
 
 class gcd_homomorphism:
     @staticmethod
@@ -56,19 +56,19 @@ class error_analysis:
 
 if __name__ == '__main__':
 
-    er = error_analysis(24,1, "circuits/LeftAssociativeMultiplication.circuit")
+    er = error_analysis(24,1, CIRCUIT_DIR / "LeftAssociativeMultiplication.circuit")
     # we test all three orders several times, and then we check how do they look wrt each other on average
 
     #we run a loop tracking the files in the dir, then we take  a loop for running the analysis on each of
     # these files, compute the average, and then lastly compare.
     output_file = make_file()
     averages = {}
-    for file in os.listdir("circuits"):
+    for file in os.listdir(CIRCUIT_DIR):
         file_name = file.split(".")[0]
         if((file_name.startswith("B")) or
                 (file_name.startswith("L")) or
                 (file_name.startswith("R"))):
-            er.circuit_path = os.path.join("circuits", file)
+            er.circuit_path = os.path.join(CIRCUIT_DIR, file)
             output_file.write(f'{file_name}\n')
             final_error = 0
             for i in range(number_of_trials):

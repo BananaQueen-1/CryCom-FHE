@@ -1,5 +1,5 @@
 import os
-from GSW_Analysis import number_of_trials
+from experiment.GSW_Analysis import number_of_trials
 
 def comput_average(file_name, number_of_trials):
     file = open(file_name, "r")

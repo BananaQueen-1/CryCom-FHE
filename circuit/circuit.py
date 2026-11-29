@@ -1,10 +1,10 @@
 import argparse
 from pathlib import Path
 
-from gate import Gate, Input, Add, Mul, MulC
+from circuit.gate import Gate, Input, Add, Mul, MulC, Not
 
-PROJECT_ROOT = Path(__file__).parent
-CIRCUIT_DIR = PROJECT_ROOT / "circuits"
+PROJECT_ROOT = Path(__file__).parent.parent
+CIRCUIT_DIR = PROJECT_ROOT / "test" / "circuits"
 
 def parse_circuit(filepath: Path, input_values) -> list[Gate]:
     with open(filepath, 'r', encoding='utf-8') as file:
@@ -23,6 +23,7 @@ def create_gate(name: str, gate_number: int, args: list[int], inputs) -> Gate:
         case 'Add': return Add(gate_number, args)
         case 'Mul': return Mul(gate_number, args)
         case 'MulC': return MulC(gate_number, args)
+        case 'Not': return Not(gate_number, int(args[0]))
         case _: raise ValueError(f"Unknown gate: {name} at gate number: {gate_number}")
 
 def resolve(name: str, default_dir: Path) -> Path:
