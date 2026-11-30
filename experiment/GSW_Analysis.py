@@ -1,8 +1,8 @@
 import random
 import secrets
 import numpy as np
-import HomomorphicOperations
-from circuit import parse_circuit
+from scheme.gadget import Gadget
+from circuit.circuit import parse_circuit, CIRCUIT_DIR
 
 class error_analysis:
     def __init__(self, security_param, L, circuit_path):
@@ -25,7 +25,7 @@ class error_analysis:
         self.v = None
         self.A = None
 
-        self.he = HomomorphicOperations(self.n, self.N, self.ell, self.q)
+        self.he = Gadget(self.n, self.N, self.ell, self.q)
 
         self.SecretKeyGen()
         self.PublicKeyGen()
@@ -111,7 +111,7 @@ class error_analysis:
         return round(x_i/self.v[i, 0])
 
     def eval_circuit(self):
-        he = HomomorphicOperations(self.n, self.N, self.ell, self.q)
+        he = Gadget(self.n, self.N, self.ell, self.q)
         gates = parse_circuit(self.circuit_path, [ self.Enc(1) for _ in range(0,8)], he, self.v, self.q)
         state = {}
 
@@ -121,5 +121,5 @@ class error_analysis:
 
 
 if __name__ == '__main__':
-    er = error_analysis(24,1, "circuits/BalancedMultiplication.circuit")
+    er = error_analysis(24,1, CIRCUIT_DIR / "balanced_multiplication.circuit")
     print(er.dec_gsw(er.eval_circuit()))

@@ -1,6 +1,6 @@
 import argparse
 
-from circuit import CIRCUIT_DIR
+from circuit.circuit import CIRCUIT_DIR
 
 
 def generate_power_circuit(n: int, associativity: str = "left") -> list[str]:

@@ -42,11 +42,26 @@ class HaleviSetup(GSWSetup):
         return secrets.randbelow(self.n)
 
 @dataclass(frozen=True)
-class InsecureSetup(GSWSetup):
-    security_param: int
-    L: int
+class LeveledInsecureSetup(GSWSetup):
+    n: int = 8
+    ell: int = 40
+    q: int = field(init=False)
+    N: int = field(init=False)
+    m: int = field(init=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "q", 2 ** self.ell)
+        object.__setattr__(self, "N", (self.n + 1) * self.ell)
+        object.__setattr__(self, "m", 1 + 2 * self.n * (self.ell + 2))
+
+    @override
+    def chi(self) -> int:
+        return secrets.randbelow(self.n)
+
+@dataclass(frozen=True)
+class BootstrappedInsecureSetup(GSWSetup):
     n: int = 4
-    ell: int = 20
+    ell: int = 48
     q: int = field(init=False)
     N: int = field(init=False)
     m: int = field(init=False)

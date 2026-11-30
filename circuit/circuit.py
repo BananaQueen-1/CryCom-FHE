@@ -1,13 +1,12 @@
 import argparse
 from pathlib import Path
 
-from gate import Gate, Input, Add, Mul, MulC
+from circuit.gate import Gate, Input, Add, Mul, MulC, Not
 
-PROJECT_ROOT = Path(__file__).parent
-CIRCUIT_DIR = PROJECT_ROOT / "circuits"
+PROJECT_ROOT = Path(__file__).parent.parent
+CIRCUIT_DIR = PROJECT_ROOT / "test" / "circuits"
 
 def parse_circuit(filepath: Path, input_values) -> list[Gate]:
-    # TODO here v is given to Bob, should probably not be in the final version. It seems it is only used to print error.
     with open(filepath, 'r', encoding='utf-8') as file:
         circuit: list[tuple[str, list[int]]] = [parse_line(line) for line in file.read().splitlines()]
         return [create_gate(name, i, args, input_values) for i, (name, args) in enumerate(circuit, start=1)]
@@ -24,6 +23,7 @@ def create_gate(name: str, gate_number: int, args: list[int], inputs) -> Gate:
         case 'Add': return Add(gate_number, args)
         case 'Mul': return Mul(gate_number, args)
         case 'MulC': return MulC(gate_number, args)
+        case 'Not': return Not(gate_number, int(args[0]))
         case _: raise ValueError(f"Unknown gate: {name} at gate number: {gate_number}")
 
 def resolve(name: str, default_dir: Path) -> Path:
