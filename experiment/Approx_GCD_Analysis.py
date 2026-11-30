@@ -1,8 +1,11 @@
 import os
+from pathlib import Path
+
 import numpy as np
 from circuit.circuit import parse_circuit, CIRCUIT_DIR
 from experiment.Approx_GCD import  keygen, encrypt, decrypt, multiply_ciphers, add_ciphers
-from experiment.GSW_Analysis import number_of_trials, make_file
+
+number_of_trials = 1000
 
 class gcd_homomorphism:
     @staticmethod
@@ -46,34 +49,34 @@ class error_analysis:
 
     def eval_circuit(self):
         gates = (
-            parse_circuit(self.circuit_path, [ self.gcd_enc(1) for _ in range(0,8)], self.he, self.v, self.q))
+            parse_circuit(self.circuit_path, [ self.gcd_enc(1) for _ in range(0,8)]))
         state = {}
-
-
         for gate in gates:
             state = gate.apply(state)
         return state[len(gates)]
 
 if __name__ == '__main__':
 
-    er = error_analysis(24,1, CIRCUIT_DIR / "left_associative_multiplication.circuit")
+    er = error_analysis(24,1,None)
     # we test all three orders several times, and then we check how do they look wrt each other on average
 
     #we run a loop tracking the files in the dir, then we take  a loop for running the analysis on each of
     # these files, compute the average, and then lastly compare.
-    output_file = make_file()
+    output_file = open('outputs.txt', 'w')
     averages = {}
     for file in os.listdir(CIRCUIT_DIR):
         file_name = file.split(".")[0]
-        if((file_name.startswith("B")) or
-                (file_name.startswith("L")) or
-                (file_name.startswith("R"))):
+        print(file_name)
+        print(output_file)
+        if((file_name.startswith("ba")) or
+                (file_name.startswith("l")) or
+                (file_name.startswith("r"))):
             er.circuit_path = os.path.join(CIRCUIT_DIR, file)
             output_file.write(f'{file_name}\n')
             final_error = 0
             for i in range(number_of_trials):
                 result = er.eval_circuit()
-                final_error += int(np.max((result @ er.v -er.v)%er.q))
+                final_error += int(np.max((result @ er.v - er.v)%er.q))
 
             errror_str = f'final error is {final_error}'
             output_file.write(errror_str + "\n")

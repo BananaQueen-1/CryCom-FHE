@@ -1,5 +1,5 @@
 import os
-from experiment.GSW_Analysis import number_of_trials
+from experiment.Approx_GCD_Analysis  import number_of_trials
 
 def comput_average(file_name, number_of_trials):
     file = open(file_name, "r")
@@ -14,18 +14,18 @@ def comput_average(file_name, number_of_trials):
     if letter is B, call average_calc with Balanced and the input (break line to next and search from there
     for every  gate 15: xxxxxxxxx and add them."""
     for i, line in enumerate(lines):
-        if line.startswith('B'):
+        if line.startswith('b'):
             print(lines[i + 1].split("is")[1])
 
             error = int(lines[i+1].split("is ")[1])
             balanced= error
 
-        elif line.startswith('L'):
+        elif line.startswith('l'):
             print(lines[i + 1].split("is")[1])
 
             error = int(lines[i + 1].split("is ")[1])
             left = error
-        elif line.startswith('R'):
+        elif line.startswith('r'):
             error = int(lines[i + 1].split("is ")[1])
             right = error
 

@@ -1,6 +1,9 @@
+import os
 import random
 import secrets
 import numpy as np
+
+from experiment.Approx_GCD_Analysis import number_of_trials
 from scheme.gadget import Gadget
 from circuit.circuit import parse_circuit, CIRCUIT_DIR
 
@@ -56,8 +59,8 @@ class error_analysis:
 
     def setup_insecure(self):
         #clearly insecure setup
-        self.n = 4
-        self.ell = 20
+        self.n = 2
+        self.ell = 40
         self.q = 2 ** self.ell
         self.N = (self.n + 1) * self.ell
         self.m = 1 + 2 * self.n * (self.ell + 2)
@@ -112,14 +115,36 @@ class error_analysis:
 
     def eval_circuit(self):
         he = Gadget(self.n, self.N, self.ell, self.q)
-        gates = parse_circuit(self.circuit_path, [ self.Enc(1) for _ in range(0,8)], he, self.v, self.q)
+        gates = parse_circuit(self.circuit_path, [ self.Enc(1) for _ in range(0,8)])
         state = {}
 
         for gate in gates:
-            state = gate.apply(state)
+            state = gate.apply(state,he)
         return state[len(gates)]
 
 
 if __name__ == '__main__':
-    er = error_analysis(24,1, CIRCUIT_DIR / "balanced_multiplication.circuit")
-    print(er.dec_gsw(er.eval_circuit()))
+
+    er = error_analysis(24,1,None)
+    # we test all three orders several times, and then we check how do they look wrt each other on average
+
+    #we run a loop tracking the files in the dir, then we take  a loop for running the analysis on each of
+    # these files, compute the average, and then lastly compare.
+    output_file = open('outputs.txt', 'w')
+    averages = {}
+    for file in os.listdir(CIRCUIT_DIR):
+        file_name = file.split(".")[0]
+        if((file_name.startswith("ba")) or
+                (file_name.startswith("l")) or
+                (file_name.startswith("r"))):
+            er.circuit_path = os.path.join(CIRCUIT_DIR, file)
+            output_file.write(f'{file_name}\n')
+            final_error = 0
+            for i in range(number_of_trials):
+                result = (er.eval_circuit())
+
+                final_error += int(np.max((result @ er.v -er.v))%er.q)
+
+            errror_str = f'final error is {final_error}'
+            output_file.write(errror_str + "\n")
+    output_file.close()
