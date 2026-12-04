@@ -30,5 +30,9 @@ def evaluate(scheme, x, y):
 
 
 @pytest.mark.parametrize("i, j", ALL_PAIRS)
+def test_bloodtype_leveled(i, j):
+    assert evaluate(LeveledGSW(LeveledInsecureSetup()), BLOOD_TYPES[i], BLOOD_TYPES[j]) == TRUTH_TABLE[i][j]
+
+@pytest.mark.parametrize("i, j", ALL_PAIRS)
 def test_bloodtype_bootstrapped(i, j):
     assert evaluate(BootstrappedGSW(LeveledGSW(BootstrappedInsecureSetup())), BLOOD_TYPES[i], BLOOD_TYPES[j]) == TRUTH_TABLE[i][j]
