@@ -43,8 +43,8 @@ class HaleviSetup(GSWSetup):
 
 @dataclass(frozen=True)
 class LeveledInsecureSetup(GSWSetup):
-    n: int = 8
-    ell: int = 40
+    n: int = 4
+    ell: int = 53
     q: int = field(init=False)
     N: int = field(init=False)
     m: int = field(init=False)

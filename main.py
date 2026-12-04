@@ -74,6 +74,10 @@ def plot_noise(schemes, scheme_name, file, circuit_name):
     import matplotlib
     import matplotlib.pyplot as plt
 
+    # Large text, so the plots stay readable when several are placed next to each other
+    plt.rcParams.update({"font.size": 18, "axes.titlesize": 20, "axes.labelsize": 18,
+                         "xtick.labelsize": 16, "ytick.labelsize": 16, "legend.fontsize": 16})
+
     if not file and matplotlib.get_backend().lower() == "agg":
         # No GUI toolkit (e.g. Tk or Qt) is installed, so a window cannot be shown: save the plot instead
         file = f"noise_{circuit_name}_{scheme_name}.png"
@@ -89,13 +93,14 @@ def plot_noise(schemes, scheme_name, file, circuit_name):
     q = leveled.setup.q if leveled is not None else bootstrapped.base.setup.q
 
     if bootstrapped is not None:
-        fig, (ax, ax_dec) = plt.subplots(2, 1, figsize=(10, 9))
+        fig, (ax, ax_dec) = plt.subplots(2, 1, figsize=(10, 12), layout="constrained")
     else:
-        fig, ax = plt.subplots(figsize=(10, 5))
+        fig, ax = plt.subplots(figsize=(10, 6.5), layout="constrained")
 
-    # Top: the noise of every gate of the circuit, for each scheme that was run
+    # Top: the noise of every gate of the circuit except the inputs, for each scheme that was run.
+    # The bootstrapped records only contain the bootstrapped gates, so they have no inputs already.
     if leveled is not None:
-        records = leveled.records
+        records = [r for r in leveled.records if r["type"] != "Input"]
         ax.plot([r["gate"] for r in records], [max(r["error"], 1) for r in records], marker="o",
                 label="leveled, no bootstrapping")
     if bootstrapped is not None:
@@ -115,7 +120,8 @@ def plot_noise(schemes, scheme_name, file, circuit_name):
         ax.set_title("Noise per gate, leveled")
     else:
         ax.set_title("Noise per gate, bootstrapping after every gate")
-    ax.legend()
+    # Below the plot, so it never covers the data
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.15), ncol=2)
 
     if bootstrapped is not None:
         # Bottom: the noise on each wire inside the decryption circuit, averaged over all bootstraps.
@@ -133,9 +139,8 @@ def plot_noise(schemes, scheme_name, file, circuit_name):
         ax_dec.set_yscale("log", base=2)
         ax_dec.set_xlabel("wire in the decryption circuit (evaluation order)")
         ax_dec.set_ylabel("noise")
-        ax_dec.set_title("Average noise inside the decryption circuit, wires without noise left out")
-        ax_dec.legend(loc="upper left")
-    fig.tight_layout()
+        ax_dec.set_title("Average noise inside the decryption circuit\n(wires without noise left out)")
+        ax_dec.legend(loc="upper center", bbox_to_anchor=(0.5, -0.15), ncol=2)
     if file:
         fig.savefig(file)
         print(f"Saved plot to {file}")
@@ -162,6 +167,8 @@ def main():
         print(f"Running {name} GSW")
         result = run(scheme, args)
         print(f"{name} result: {result} (plaintext evaluation: {expected})")
+        if args.experimental:
+            print(f"{name} evaluation time: {scheme.eval_time:.3f} s (without the noise measurement)")
         if result != expected:
             wrong.append(name)
 

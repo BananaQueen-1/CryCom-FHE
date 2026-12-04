@@ -42,7 +42,7 @@ class Not(UnaryGate):
         return 1 - val
 
     def _encrypted(self, gadget, c):
-        return gadget.Flatten(np.eye(gadget.N, dtype=np.uint64) + (gadget.q - c))
+        return gadget.Flatten(np.eye(gadget.N, dtype=np.uint64) - c)
 
 class BinaryGate(Gate):
     """A gate computing its output from the outputs of the gates arg1 and arg2."""
@@ -67,11 +67,26 @@ class BinaryGate(Gate):
         pass
 
 class Add(BinaryGate):
+    """
+    Addition of bits, a xor b, computed as (a and not b) + (not a and b) with Not and Mul gates.
+    Plain addition would give the integer a + b, which is 2 when both bits are 1, but the two terms here
+    are never both 1, so their sum is always a bit. This assumes a and b are bits.
+    """
     def _plain(self, a, b):
-        return a + b
+        left, right = self._terms(a, b)
+        return left + right
 
     def _encrypted(self, gadget, a, b):
-        return gadget.Flatten(a + b)
+        left, right = self._terms(a, b, gadget)
+        return gadget.Flatten(left + right)
+
+    @staticmethod
+    def _terms(a, b, gadget=None):
+        """Evaluates a and not b, and not a and b, by applying Not and Mul gates to a scratch state."""
+        state = {1: a, 2: b}
+        for gate in (Not(3, 1), Not(4, 2), Mul(5, [1, 4]), Mul(6, [3, 2])):
+            state = gate.apply(state, gadget)
+        return state[5], state[6]
 
 
 class Mul(BinaryGate):

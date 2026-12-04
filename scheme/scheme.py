@@ -1,4 +1,5 @@
 import secrets
+import time
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import override
@@ -123,13 +124,17 @@ class ExperimentalLeveledGSW(LeveledGSW):
         plain_gates = parse_circuit(circuit_path, plain_inputs)
         state, plain = {}, {}
         self.records = []
+        self.eval_time = 0.0
         for gate, plain_gate in tqdm(zip(gates, plain_gates), total=len(gates), desc="Evaluating circuit", unit="gate"):
+            start = time.perf_counter()
             state = gate.apply(state, self.gadget)
+            gate_time = time.perf_counter() - start
+            self.eval_time += gate_time
             plain = plain_gate.apply(plain)
             g = gate.gate_number
             error = self._noise(sk, state[g], plain[g])
 
-            self.records.append({"gate": g, "error": error})
+            self.records.append({"gate": g, "type": type(gate).__name__, "error": error, "time": gate_time})
         return state[len(state)]
 
     def _noise(self, sk, c, mu):
@@ -359,40 +364,13 @@ class BootstrappedGSW(FHEScheme):
         # Round to nearest integer modulo 2
         ref3, idx = self._add(ref1, ref2, gates, idx)
         return ref3
-    """
+
     def _add(self, a, b, gates, idx):
+        """a xor b, which the Add gate computes."""
         if a == self.null_reference: return b, idx  # x xor 0 = x
         if b == self.null_reference: return a, idx
         gates.append(Add(idx, [a, b]))
         return idx, idx + 1
-    """
-    def _add(self, a, b, gates, idx):
-        """Here we are implementing add as an xor. This works when incomming a and b are always 0 or 1"""
-        if a == self.null_reference:
-            return b, idx
-        if b == self.null_reference:
-            return a, idx
-
-        not_a = idx
-        gates.append(Not(idx, a))
-        idx += 1
-
-        not_b = idx
-        gates.append(Not(idx, b))
-        idx += 1
-
-        left = idx
-        gates.append(Mul(idx, [a, not_b]))
-        idx += 1
-
-        right = idx
-        gates.append(Mul(idx, [not_a, b]))
-        idx += 1
-
-        result = idx
-        gates.append(Add(idx, [left, right]))
-        idx += 1
-        return result, idx
 
     def _mult(self, a, b, gates, idx):
         if self.null_reference in (a, b): return self.null_reference, idx  # x and 0 = 0
@@ -423,18 +401,26 @@ class ExperimentalBootstrappedGSW(BootstrappedGSW):
         plain_gates = parse_circuit(circuit_path, plain_inputs)
         state, plain = {}, {}
         self.records = []
+        self.eval_time = 0.0
         for gate, plain_gate in tqdm(zip(gates, plain_gates), total=len(gates), desc="Evaluating circuit", unit="gate"):
+            start = time.perf_counter()
             state = gate.apply(state, self.base.gadget)
+            gate_time = time.perf_counter() - start
+            self.eval_time += gate_time
             plain = plain_gate.apply(plain)
             if isinstance(gate, (Input, Not)):
-                # Input gates do not need to be bootstrapped
+                # Input and not gates do not need to be bootstrapped
                 continue
             g = gate.gate_number
             before_bootstrap_error = self._noise(sk, state[g], plain[g])
 
+            start = time.perf_counter()
             dec_gates, res = self._decryptc(pk.ek, state[g])
+            bootstrap_time = time.perf_counter() - start
             plain_dec_gates, _ = self._decryptc(t_bits, state[g], plaintext=True)
-            dec_state, plain_dec, decryption_noise = self._run_lockstep(dec_gates, plain_dec_gates, sk)
+            dec_state, plain_dec, decryption_noise, run_time = self._run_lockstep(dec_gates, plain_dec_gates, sk)
+            bootstrap_time += run_time
+            self.eval_time += bootstrap_time
 
             assert plain_dec[res] % 2 == self.decrypt(sk, state[g]), "decryption circuit computed the wrong bit"
             state[g], plain[g] = dec_state[res], plain_dec[res]
@@ -442,18 +428,21 @@ class ExperimentalBootstrappedGSW(BootstrappedGSW):
 
             self.records.append({"gate": g, "before bootstrapping error": before_bootstrap_error,
                                  "after bootstrapping error": after_bootstrap_error, "decryption noise": decryption_noise,
-                                 "size": len(dec_gates)})
+                                 "size": len(dec_gates), "time": gate_time, "bootstrapping time": bootstrap_time})
         return state[len(state)]
 
     def _run_lockstep(self, gates, plain_gates, sk):
-        """Evaluates the encrypted and the plaintext version of the same circuit, measuring noise on every wire."""
-        state, plain, noise = {}, {}, []
+        """Evaluates the encrypted and the plaintext version of the same circuit, measuring noise on every wire,
+        and the time spent on the encrypted evaluation."""
+        state, plain, noise, elapsed = {}, {}, [], 0.0
         for gate, plain_gate in zip(gates, plain_gates):
+            start = time.perf_counter()
             state = gate.apply(state, self.base.gadget)
+            elapsed += time.perf_counter() - start
             plain = plain_gate.apply(plain)
             g = gate.gate_number
             noise.append(self._noise(sk, state[g], plain[g]))
-        return state, plain, noise
+        return state, plain, noise, elapsed
 
     def _noise(self, sk, c, mu):
         return compute_error(c, sk.v, self.base.setup.q, mu)
