@@ -21,7 +21,7 @@ to it.
 ## Usage
 
 ```
-uv run python main.py CIRCUIT [--alice BIT ...] [--bob BIT ...] [--scheme {leveled,bootstrapped,experimental}] [--plot [FILE]]
+uv run python main.py CIRCUIT [--alice BIT ...] [--bob BIT ...] [--scheme {leveled,bootstrapped,both}] [--experimental] [--plot [FILE]]
 ```
 
 | Argument | Meaning |
@@ -29,8 +29,9 @@ uv run python main.py CIRCUIT [--alice BIT ...] [--bob BIT ...] [--scheme {level
 | `CIRCUIT` | A circuit file, given either as a path or as a file name in `test/circuits/`. |
 | `--alice` | Alice's input bits. They are the first inputs of the circuit. |
 | `--bob` | Bob's input bits. They come after Alice's inputs. |
-| `--scheme` | `leveled` (the default), `bootstrapped` (a refresh after every `Add` and `Mul` gate), or `experimental` (runs both, measuring the noise of every ciphertext). |
-| `--plot` | Only with `experimental`. Plots the noise per gate for both schemes, and the average noise inside the decryption circuit. Without `FILE` the plot opens in a window; with `FILE` it is saved there. A bare file name is saved in `plots/`, which git ignores. If matplotlib cannot open a window, the plot is saved as `plots/noise_<circuit>.png`. |
+| `--scheme` | `leveled` (the default), `bootstrapped` (a refresh after every `Add` and `Mul` gate), or `both` (runs both on the same parameters). |
+| `--experimental` | Measures the noise of every ciphertext of the chosen scheme(s). The evaluator is given the secret key for this. |
+| `--plot` | Only with `--experimental`. Plots the noise per gate of the schemes that were run, in one plot when both are run, and for bootstrapping also the average noise inside the decryption circuit. Without `FILE` the plot opens in a window; with `FILE` it is saved there. A bare file name is saved in `plots/`, which git ignores. If matplotlib cannot open a window, the plot is saved as `plots/noise_<circuit>_<scheme>.png`, e.g. `plots/noise_power10_left_both.png`. |
 
 The circuit is also evaluated on the plaintext bits, and each encrypted result is printed next to that evaluation.
 
@@ -44,7 +45,7 @@ uv run python main.py bloodtype.circuit --alice 1 0 1 --bob 0 1 0
 uv run python main.py power10_left.circuit --alice 1 --scheme bootstrapped
 
 # Noise of leveled against bootstrapped evaluation of x^10, saved as a plot
-uv run python main.py power10_right.circuit --bob 1 --scheme experimental --plot noise.png
+uv run python main.py power10_right.circuit --bob 1 --scheme both --experimental --plot noise.png
 ```
 
 ## Tests
@@ -98,7 +99,7 @@ The parameter sets are in `scheme/setup.py`, with q = 2^ℓ, N = (n+1)ℓ and m 
 | Setup | Used by | n | ℓ |
 |---|---|---|---|
 | `LeveledInsecureSetup` | `--scheme leveled` | 8 | 40 |
-| `BootstrappedInsecureSetup` | `--scheme bootstrapped` and `--scheme experimental` (both schemes) | 4 | 48 |
+| `BootstrappedInsecureSetup` | `--scheme bootstrapped` and `--scheme both` (both schemes) | 4 | 48 |
 
 ## Circuits
 
