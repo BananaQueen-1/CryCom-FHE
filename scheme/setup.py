@@ -61,7 +61,7 @@ class LeveledInsecureSetup(GSWSetup):
 @dataclass(frozen=True)
 class BootstrappedInsecureSetup(GSWSetup):
     n: int = 4
-    ell: int = 48
+    ell: int = 53
     q: int = field(init=False)
     N: int = field(init=False)
     m: int = field(init=False)

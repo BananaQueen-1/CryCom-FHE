@@ -359,12 +359,40 @@ class BootstrappedGSW(FHEScheme):
         # Round to nearest integer modulo 2
         ref3, idx = self._add(ref1, ref2, gates, idx)
         return ref3
-
+    """
     def _add(self, a, b, gates, idx):
         if a == self.null_reference: return b, idx  # x xor 0 = x
         if b == self.null_reference: return a, idx
         gates.append(Add(idx, [a, b]))
         return idx, idx + 1
+    """
+    def _add(self, a, b, gates, idx):
+        """Here we are implementing add as an xor. This works when incomming a and b are always 0 or 1"""
+        if a == self.null_reference:
+            return b, idx
+        if b == self.null_reference:
+            return a, idx
+
+        not_a = idx
+        gates.append(Not(idx, a))
+        idx += 1
+
+        not_b = idx
+        gates.append(Not(idx, b))
+        idx += 1
+
+        left = idx
+        gates.append(Mul(idx, [a, not_b]))
+        idx += 1
+
+        right = idx
+        gates.append(Mul(idx, [not_a, b]))
+        idx += 1
+
+        result = idx
+        gates.append(Add(idx, [left, right]))
+        idx += 1
+        return result, idx
 
     def _mult(self, a, b, gates, idx):
         if self.null_reference in (a, b): return self.null_reference, idx  # x and 0 = 0
