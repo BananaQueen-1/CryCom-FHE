@@ -47,10 +47,15 @@ def parse_args():
     parser.add_argument("--plot", nargs="?", const="", default=None, metavar="FILE",
                         help="experimental only: plot the noise per gate, shown in a window, or saved to FILE if given "
                              f"(a bare file name is saved in {PLOT_DIR})")
+    parser.add_argument("--decryption-plot", action="store_true",
+                        help="with --plot and bootstrapping: also plot the average noise inside the decryption circuit")
     args = parser.parse_args()
 
     if args.plot is not None and not args.experimental:
         parser.error("--plot requires --experimental, the noise is only tracked by the experimental schemes")
+    if args.decryption_plot and (args.plot is None or args.scheme == "leveled"):
+        parser.error("--decryption-plot requires --plot and --scheme bootstrapped or both, "
+                     "only bootstrapping evaluates the decryption circuit")
     args.circuit = existing(args.circuit, CIRCUIT_DIR, "circuit")
 
     n_inputs = sum(parse_line(line)[0] == "Input" for line in args.circuit.read_text(encoding="utf-8").splitlines())
@@ -68,9 +73,9 @@ def plaintext_result(circuit_path, inputs):
     return state[len(state)] % 2
 
 
-def plot_noise(schemes, scheme_name, file, circuit_name):
-    """Plots the noise per gate of the schemes that were run, in one plot, and for bootstrapping also the
-    average noise inside the decryption circuit."""
+def plot_noise(schemes, scheme_name, file, circuit_name, decryption_plot=False):
+    """Plots the noise per gate of the schemes that were run, in one plot, and with decryption_plot also the
+    average noise inside the decryption circuit of bootstrapping."""
     import matplotlib
     import matplotlib.pyplot as plt
 
@@ -92,7 +97,8 @@ def plot_noise(schemes, scheme_name, file, circuit_name):
     # With both schemes they share the same parameters, so either gives the decryption limit
     q = leveled.setup.q if leveled is not None else bootstrapped.base.setup.q
 
-    if bootstrapped is not None:
+    decryption_plot = decryption_plot and bootstrapped is not None
+    if decryption_plot:
         fig, (ax, ax_dec) = plt.subplots(2, 1, figsize=(10, 12), layout="constrained")
     else:
         fig, ax = plt.subplots(figsize=(10, 6.5), layout="constrained")
@@ -123,7 +129,7 @@ def plot_noise(schemes, scheme_name, file, circuit_name):
     # Below the plot, so it never covers the data
     ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.15), ncol=2)
 
-    if bootstrapped is not None:
+    if decryption_plot:
         # Bottom: the noise on each wire inside the decryption circuit, averaged over all bootstraps.
         # Wires without noise (trivial encryptions of known bits) are left out, and the decryption circuits have
         # different sizes, so each wire is averaged over the bootstraps where it exists and has noise.
@@ -173,7 +179,7 @@ def main():
             wrong.append(name)
 
     if args.plot is not None:
-        plot_noise(schemes, args.scheme, args.plot, args.circuit.stem)
+        plot_noise(schemes, args.scheme, args.plot, args.circuit.stem, args.decryption_plot)
     if wrong:
         raise SystemExit(f"error: the {' and '.join(wrong)} result does not match the plaintext evaluation")
 
