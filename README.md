@@ -49,14 +49,40 @@ uv run python main.py power10_left.circuit --alice 1 --scheme bootstrapped
 uv run python main.py power10_right.circuit --bob 1 --scheme both --experimental --plot noise.png
 ```
 
+## Reproducing the Report Experiments
+
+The experiments in the report were made with the commands below. Each run prints the result next to the plaintext
+evaluation and the evaluation time, and plots the noise per gate (see `--plot` under [Usage](#usage)).
+
+Noise growth under leveled GSW for the product of 8 bits, with three different association orders:
+
+```
+uv run python main.py right_associative_multiplication.circuit --alice 1 1 1 1 --bob 1 1 1 1 --scheme leveled --experimental --plot
+uv run python main.py left_associative_multiplication.circuit --alice 1 1 1 1 --bob 1 1 1 1 --scheme leveled --experimental --plot
+uv run python main.py balanced_multiplication.circuit --alice 1 1 1 1 --bob 1 1 1 1 --scheme leveled --experimental --plot
+```
+
+Leveled against bootstrapped GSW for x¹⁰⁰, multiplying from the right and from the left:
+
+```
+uv run python -m test.generate_power_circuit 100
+uv run python main.py power100_right.circuit --alice 1 --scheme both --experimental --plot
+uv run python main.py power100_left.circuit --alice 1 --scheme both --experimental --plot
+```
+
+`power100_left.circuit` and `power100_right.circuit` are already included in `test/circuits/`, so the first command
+only matters if they have been deleted (it never overwrites existing files). The bootstrapped runs bootstrap after
+each of the 99 gates and take several minutes each.
+
 ## Tests
 
 ```
 uv run pytest
 ```
 
-`test/bloodtype_test.py` evaluates the blood type circuit under leveled GSW for all 64 combinations of inputs and
-compares each result with the truth table.
+`test/bloodtype_test.py` evaluates the blood type circuit under leveled and under bootstrapped GSW for all 64
+combinations of inputs and compares each result with the truth table. The bootstrapped tests are slow; run only the
+leveled ones with `uv run pytest -k leveled`.
 
 ## Project structure
 
@@ -95,12 +121,15 @@ these methods:
 
 ## Parameters
 
-The parameter sets are in `scheme/setup.py`, with q = 2^ℓ, N = (n+1)ℓ and m = 1 + 2n(ℓ+2):
+The parameter sets are in `scheme/setup.py`, with q = 2^ℓ, N = (n+1)ℓ and m = 1 + 2n(ℓ+2). Leveled and
+bootstrapped GSW use the same parameters, so their noise is measured against the same decryption limit q/4:
 
-| Setup | Used by | n | ℓ |
-|---|---|---|---|
-| `LeveledInsecureSetup` | `--scheme leveled` | 8 | 40 |
-| `BootstrappedInsecureSetup` | `--scheme bootstrapped` and `--scheme both` (both schemes) | 4 | 48 |
+| Setup | Used by | n | ℓ | q | N | m |
+|---|---|---|---|---|---|---|
+| `LeveledInsecureSetup` | `--scheme leveled` | 4 | 53 | 2⁵³ | 265 | 441 |
+| `BootstrappedInsecureSetup` | `--scheme bootstrapped` and `--scheme both` (both schemes) | 4 | 53 | 2⁵³ | 265 | 441 |
+
+The error distribution χ samples uniformly from {0, …, n−1}, and the secret key t is binary.
 
 ## Circuits
 
